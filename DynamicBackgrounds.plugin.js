@@ -1,8 +1,9 @@
 /**
  * @name DynamicBackgrounds
  * @author Lewdelle
+ * @authorLink https://github.com/Lewdelle
  * @description Extends Discord themes with background images, slideshow, transitions and ambient effects.
- * @version 5.0.0
+ * @version 5.1.0
  * @source https://github.com/Lewdelle/DynamicBackgrounds/blob/main/DynamicBackgrounds.plugin.js
  * @updateUrl https://raw.githubusercontent.com/Lewdelle/DynamicBackgrounds/main/DynamicBackgrounds.plugin.js
  * @website https://github.com/Lewdelle/DynamicBackgrounds
@@ -6810,8 +6811,53 @@ module.exports = meta => {
           "Gives another theme's background variable the current image. Without a matching variable the theme stays as it is."),
         switchRow(null, "addContextMenu", "Context menu entry", "Adds an entry to Discord's context menu.")
       ),
-      section("data", "Data", e(SettingsDeleteRow))
+      section("data", "Data", e(SettingsDeleteRow)),
+      e(HelpSection, { settings })
     );
+  }
+
+  function ContactRow({ label, note, template, address }) {
+    const version = encodeURIComponent(meta.version);
+    const form = `${meta.website}/issues/new?template=${template}&version=${version}`;
+    const mail = `mailto:${address}?subject=${encodeURIComponent(`${meta.name} ${meta.version}: ${label}`)}`;
+    const link = (key, href, text) => jsx('a', {
+      key, href, target: '_blank', rel: 'noreferrer', 'aria-label': `${label}: ${text}`,
+      className: 'DynamicBackgrounds-filterChip'
+    }, text);
+    const copy = async () => {
+      try {
+        await DiscordNative.clipboard.copy(address);
+        UI.showToast('E-mail address copied', { type: 'success' });
+      } catch (error) {
+        console.error('[DynamicBackgrounds] Copying the address failed:', error);
+        UI.showToast('The address could not be copied: ' + address, { type: 'error' });
+      }
+    };
+    return jsx('div', { className: 'DynamicBackgrounds-row stacked' }, [
+      jsx('div', { key: 't', className: 'DynamicBackgrounds-rowText' }, [
+        jsx('span', { key: 'l', className: 'DynamicBackgrounds-rowLabel' }, label),
+        jsx('span', { key: 'n', className: 'DynamicBackgrounds-rowNote' }, note),
+        jsx('span', { key: 'a', className: 'DynamicBackgrounds-rowNote' }, address)
+      ]),
+      jsx('div', { key: 'k', className: 'DynamicBackgrounds-filterChips' }, [
+        link('form', form, 'GitHub form'),
+        link('mail', mail, 'E-mail'),
+        jsx('button', {
+          key: 'copy', type: 'button', 'aria-label': `${label}: Copy address`,
+          className: 'DynamicBackgrounds-filterChip', onClick: copy
+        }, 'Copy address')
+      ])
+    ]);
+  }
+
+  function HelpSection({ settings }) {
+    return jsx(SettingsSection, {
+      id: 'help', title: 'Help and feedback', settings,
+      hint: 'Nothing is sent by the plugin itself. The GitHub form needs an account and is public, an e-mail is private.'
+    }, [
+      jsx(ContactRow, { key: 'bug', label: 'Report a bug', note: 'Something does not work as it should.', template: 'bug_report.yml', address: 'peaches@sluttysophie.de' }),
+      jsx(ContactRow, { key: 'idea', label: 'Ideas and feedback', note: 'Suggestions, questions and everything else.', template: 'feature_request.yml', address: 'lewdelle@sluttysophie.de' })
+    ]);
   }
 
   function SwitchRow({ label, note, checked, onChange, disabled }) {
@@ -7461,7 +7507,8 @@ module.exports = meta => {
             jsx('span', { key: 'l', className: 'DynamicBackgrounds-rowLabel' }, 'Progress'),
             jsx(ResetErfolgeKnopf, { key: 'k', disabled: !ach.enabled })
           ])
-        ])
+        ]),
+        jsx(HelpSection, { key: 'help', settings })
       ])
     ]);
   }
@@ -9726,6 +9773,7 @@ module.exports = meta => {
   cursor: pointer;
   transition: background-color var(--dbm-dur-fast) ease, color var(--dbm-dur-fast) ease, border-color var(--dbm-dur-fast) ease;
 }
+a.DynamicBackgrounds-filterChip { text-decoration: none; }
 .DynamicBackgrounds-filterChip:hover {
   background: var(--dbm-surface-hover);
   color: var(--dbm-text);

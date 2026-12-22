@@ -8,8 +8,8 @@ keep running while you use the app, smoke and glowing embers placed into your
 images, and achievements that unlock new effects.
 
 Images are stored locally in your browser's IndexedDB and never leave your
-machine. The only network request the plugin makes is a version check against
-GitHub shortly after start - see [Updates](#updates).
+machine. The only network request the plugin makes on its own is a version check
+against GitHub shortly after start - see [Updates](#updates).
 
 ---
 
@@ -271,7 +271,7 @@ as long as **Context menu entry** is enabled in the plugin settings.
 
 The gear next to the plugin under Settings → Plugins opens transitions, ambient
 effect, slideshow, the stack hover effect, drop area, theme variable, context
-menu entry and **Delete database**. It looks like the settings inside the
+menu entry, **Delete database** and **Help and feedback**. It looks like the settings inside the
 manager.
 
 ---
@@ -300,6 +300,19 @@ export.
 Uninstalling the plugin does not delete your images. **Delete database** in the
 plugin settings removes them if you want a clean slate; the automatic backup is
 kept.
+
+---
+
+## Help and feedback
+
+- **Something is broken:** [report a bug](https://github.com/Lewdelle/DynamicBackgrounds/issues/new?template=bug_report.yml) or write to
+  [peaches@sluttysophie.de](mailto:peaches@sluttysophie.de).
+- **Ideas, questions and everything else:**
+  [suggest an idea](https://github.com/Lewdelle/DynamicBackgrounds/issues/new?template=feature_request.yml) or write to
+  [lewdelle@sluttysophie.de](mailto:lewdelle@sluttysophie.de).
+
+The GitHub forms need an account and are public. For anything private, use
+e-mail. The same links are in the plugin under **Help and feedback**.
 
 ---
 

@@ -13,6 +13,17 @@ major release.
 
 ---
 
+## 5.1.0
+
+### Added
+
+- **Help and feedback** at the end of the settings, in the manager and in
+  BetterDiscord. Two rows, one for bugs and one for ideas, each open a GitHub
+  form or an e-mail with the plugin version filled in, or copy the address.
+- The author name in the plugin list links to the GitHub profile.
+
+---
+
 ## 5.0.0
 
 A major rewrite: large parts of the plugin have been written from scratch, and
