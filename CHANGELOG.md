@@ -1,0 +1,67 @@
+# Changelog
+
+All notable changes to this project are documented here.
+
+Versioning follows [Semantic Versioning](https://semver.org):
+
+- **PATCH** (x.y.Z) - bug fixes only. Nothing added, nothing removed.
+- **MINOR** (x.Y.0) - new features that leave existing settings untouched.
+- **MAJOR** (X.0.0) - something is removed, or stored data has to be migrated.
+
+Rule of thumb: if someone has to reconfigure anything after updating, it's a
+major release.
+
+---
+
+## 5.0.0
+
+A major rewrite: large parts of the plugin have been written from scratch, and
+the whole code has been cleaned up and restructured. Your images, categories,
+favorites and settings are kept.
+
+### Changed
+
+- **Settings page in BetterDiscord** uses the same rows as the settings inside
+  the manager.
+- **New icons** for the toolbar button and the context menu entry.
+- **CSS variables renamed.** The prefix `--BgManager-` is now `--dynbg-`:
+  `--dynbg-ambient-factor`, `--dynbg-blur`, `--dynbg-contrast`,
+  `--dynbg-dimming`, `--dynbg-filter`, `--dynbg-grayscale`,
+  `--dynbg-parallax`, `--dynbg-position-x`, `--dynbg-position-y`,
+  `--dynbg-saturation`, `--dynbg-transition-duration`. If you use one of the
+  old names in your own CSS, change it there. Class names are unchanged.
+- Images added several at once are processed one after another, in order, with
+  one summary message.
+- Saved images get a readable file name, and a failed save is reported.
+
+### Improved
+
+- The toolbar button works with the keyboard and screen readers.
+- More SVG and AVIF files are recognized.
+- The stacking animations of the categories run more smoothly.
+- Changing one image only redraws the affected tiles.
+- The file dialog lists the formats in alphabetical order. It now also offers
+  `.jif`, `.pjpeg` and `.pjp` files.
+- The delete button on a tile uses the same red as the delete entry in the
+  manager menu.
+- SVG and ICO images are labelled "SVG" and "ICO" on their tile.
+- The fade at the top and bottom of the image grid is slightly longer.
+- With "Shuffle", every other image is equally likely, and the same image is
+  never picked twice in a row.
+
+### Fixed
+
+- Slide transitions no longer show an empty strip; the old image leaves opposite the new one.
+- Very long slideshow intervals (more than about 24 days) no longer change the
+  image continuously.
+- A category that has just been hidden can no longer leave its image in the
+  theme variable or the accent colors when Discord redraws.
+- A deleted current background no longer comes back after Discord redraws.
+- With "Override theme variable", two quick changes can no longer leave
+  the older image in place.
+- A theme stylesheet that cannot be read no longer stops the plugin from
+  starting.
+- Disabling the plugin while it is still loading leaves nothing behind.
+- If the plugin fails to start, it still checks once for a fixed version.
+- The slideshow interval field in the manager no longer shortens or rounds a
+  stored value. Manager and BetterDiscord settings accept the same range.
