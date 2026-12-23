@@ -13,6 +13,17 @@ major release.
 
 ---
 
+## 5.2.0
+
+### Changed
+
+- New look for the manager: bite cut corners, a cyan to magenta border on
+  everything selected or running, and the Lewdelle logo in the header. The
+  buttons still take their colour from the current image.
+- The name of the open category is shown in the bar.
+
+---
+
 ## 5.1.0
 
 ### Added

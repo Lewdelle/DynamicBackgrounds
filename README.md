@@ -22,7 +22,9 @@ The background manager with its category stacks:
 <img src="screenshots/manager.png" width="860" alt="The background manager">
 
 > The animation is an illustration of the plugin. The window around the manager
-> is a mock-up with made-up names and messages.
+> is a mock-up with made-up names and messages, shown together with
+> [Lewdelle Theme](https://github.com/Lewdelle/Lewdelle-Theme). The glass columns,
+> hearts and corners in Discord come from the theme, not from this plugin.
 
 ---
 
@@ -186,8 +188,8 @@ or in a theme:
 Always give `var()` a fallback. With the plugin disabled the variables are
 simply not there.
 
-[LovelaceSettings](https://github.com/Enjuchan/LovelaceSettings) has a switch
-that points the Lovelace glow at them.
+[Lewdelle Settings](https://github.com/Lewdelle/Lewdelle-Settings) has a switch
+that points the [Lewdelle Theme](https://github.com/Lewdelle/Lewdelle-Theme) glow at them.
 
 Hue comes from the image, brightness does not: saturation and lightness are
 lifted into a range where a colour still reads as light on a dark surface. Most

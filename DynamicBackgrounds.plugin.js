@@ -3,7 +3,7 @@
  * @author Lewdelle
  * @authorLink https://github.com/Lewdelle
  * @description Extends Discord themes with background images, slideshow, transitions and ambient effects.
- * @version 5.1.0
+ * @version 5.2.0
  * @source https://github.com/Lewdelle/DynamicBackgrounds/blob/main/DynamicBackgrounds.plugin.js
  * @updateUrl https://raw.githubusercontent.com/Lewdelle/DynamicBackgrounds/main/DynamicBackgrounds.plugin.js
  * @website https://github.com/Lewdelle/DynamicBackgrounds
@@ -15,8 +15,6 @@ const { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMem
 
 const DB_NAME = 'DynamicBackgrounds';
 
-// Gestaffelt: Starten Reise und Nachrücken gleichzeitig, wirkt die zweite Karte, als würde sie
-// einfach erscheinen.
 const stapelBewegung = {
   shuffle:   { travel: 800, behind: 0.35, shift: 480, delay: 300, stagger: 0,  ease: 'var(--dbm-ease-spring)' },
   fan:       { travel: 720, behind: 0.31, shift: 420, delay: 240, stagger: 45, ease: 'var(--dbm-ease-out)' },
@@ -177,8 +175,7 @@ function stapelKartenStil(effekt, k, modus, reduziert) {
   };
 }
 
-// Die Schalter für Diashow und Übergang fehlen mit Absicht, ein Zurücksetzen soll nichts
-// abschalten.
+// Diashow und Übergang fehlen mit Absicht, ein Zurücksetzen soll nichts abschalten.
 const BEREICHE = {
   playback:   [['slideshow', 'interval'], ['slideshow', 'shuffle'], ['slideshow', 'favoritesOnly'], ['slideshow', 'categoryFilters']],
   transition: [['transition', 'duration'], ['transition', 'type']],
@@ -187,7 +184,6 @@ const BEREICHE = {
   ember:      [['ember', 'glow'], ['ember', 'exhale'], ['ember', 'sparks']],
   hover:      [[null, 'hoverEffect']],
   photo:      [[null, 'photoKey']],
-  // Ein Zurücksetzen darf nie ändern, was gerade verborgen ist.
   privacy:    [[null, 'privacyAuto'], [null, 'privacyKey']],
   achievements: [['achievements', 'popups']]
 };
@@ -215,8 +211,7 @@ function begrenzeZahl(wert, min, max, standard) {
   return Math.round(Math.min(max, Math.max(min, wert)));
 }
 
-// Abgelegt unter dem Hash der Bilddaten: Eine id kann neu vergeben werden, der Hash überlebt auch
-// ein Wiederherstellen.
+// Unter dem Hash der Bilddaten abgelegt, weil ids neu vergeben werden können.
 const GLUT_GRENZEN = {
   strength: { min: 10, max: 100, standard: 80 },
   interval: { min: 8, max: 90, standard: 18 },
@@ -523,14 +518,12 @@ function rauchMotor(canvas, { hoehe: DH = 420, gitter: GH = 128, druck: DRUCK = 
   };
   const P = {
     trage: programm('void main(){vec2 v=texture(b,u).xy;o=texture(a,u-d*v/vec2(s,1.))*k;}'),
-    // Die fünf Gewichte ergeben nicht 1, ohne die Division durch S verliert jeder Schritt Rauch.
     trageDicht: programm('vec4 cr(vec2 q){vec2 x=q/t-.5,f=fract(x),c=floor(x)+.5;vec2 w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f),w=w1+w2;vec2 p0=(c-1.)*t,p1=(c+w2/w)*t,p2=(c+2.)*t;float S=w.x*w0.y+w0.x*w.y+w.x*w.y+w3.x*w.y+w.x*w3.y;return (texture(a,vec2(p1.x,p0.y))*w.x*w0.y+texture(a,vec2(p0.x,p1.y))*w0.x*w.y+texture(a,p1)*w.x*w.y+texture(a,vec2(p2.x,p1.y))*w3.x*w.y+texture(a,vec2(p1.x,p2.y))*w.x*w3.y)/S;}void main(){vec2 v=texture(b,u).xy,q=u-d*v/vec2(s,1.);vec2 h=t*.5;vec4 A=texture(a,q-h),B=texture(a,q+h),C=texture(a,q+vec2(h.x,-h.y)),D=texture(a,q+vec2(-h.x,h.y));vec2 w=t*2.2;vec4 M=(texture(a,q+vec2(w.x,0.))+texture(a,q-vec2(w.x,0.))+texture(a,q+vec2(0.,w.y))+texture(a,q-vec2(0.,w.y)))*.25;o=mix(clamp(cr(q),min(min(A,B),min(C,D)),max(max(A,B),max(C,D))),M,1.-exp(-d*.3))*k*step(0.,q.x)*step(q.x,1.)*step(0.,q.y)*step(q.y,1.);}'),
     spritze: programm('uniform vec3 m;uniform vec4 v;void main(){vec2 q=(u-m.xy)*vec2(s,1.);float g=exp(-dot(q,q)/(m.z*m.z));o=texture(a,u)+v*g;}'),
     auftrieb: programm('uniform float f;uniform vec3 m;vec2 g2(vec2 p){float n=sin(dot(p,vec2(127.1,311.7)))*43758.5453;float w=fract(n)*6.2832+m.x*(.6+fract(n*7.3)*1.2);return vec2(cos(w),sin(w));}float N(vec2 p){vec2 i=floor(p),q=fract(p),w=q*q*q*(q*(q*6.-15.)+10.);return mix(mix(dot(g2(i),q),dot(g2(i+vec2(1.,0.)),q-vec2(1.,0.)),w.x),mix(dot(g2(i+vec2(0.,1.)),q-vec2(0.,1.)),dot(g2(i+vec2(1.,1.)),q-vec2(1.,1.)),w.x),w.y);}vec2 K(vec2 p){float e=.04;return vec2(N(p+vec2(0.,e))-N(p-vec2(0.,e)),N(p-vec2(e,0.))-N(p+vec2(e,0.)))/(2.*e);}void main(){vec2 v=texture(a,u).xy;float c=texture(b,u).x;vec2 q=u*vec2(s,1.);vec2 w=K(q*4.)*.55+K(q*9.+3.)*.6+K(q*19.+9.)*.5,W=K(q*1.7+5.);o=vec4(v+(vec2(0.,min(c,1.5)*f)+W*.11+w*smoothstep(0.,.6,c)*k)*d,0.,1.);}'),
     wirbel: programm('void main(){float l=texture(a,u-vec2(t.x,0.)).y,r2=texture(a,u+vec2(t.x,0.)).y,n=texture(a,u+vec2(0.,t.y)).x,m2=texture(a,u-vec2(0.,t.y)).x;o=vec4((r2-l-n+m2)*.5/t.y,0.,0.,1.);}'),
     verstaerke: programm('void main(){float l=abs(texture(b,u-vec2(t.x,0.)).x),r2=abs(texture(b,u+vec2(t.x,0.)).x),n=abs(texture(b,u+vec2(0.,t.y)).x),m2=abs(texture(b,u-vec2(0.,t.y)).x),c=texture(b,u).x;vec2 g=vec2(n-m2,l-r2);g/=length(g)+1e-3;o=vec4(texture(a,u).xy+g*vec2(1.,1.)*c*k*t.y*d,0.,1.);}'),
     divergenz: programm('void main(){float l=texture(a,u-vec2(t.x,0.)).x,r2=texture(a,u+vec2(t.x,0.)).x,m2=texture(a,u-vec2(0.,t.y)).y,n=texture(a,u+vec2(0.,t.y)).y;o=vec4((r2-l+n-m2)*.5/t.y,0.,0.,1.);}'),
-    // Offene Ränder: Mit Wänden im Druck und offener Strömung ginge Rauch verloren.
     loese: programm('float Q(vec2 q){return texture(a,q).x*step(0.,q.x)*step(q.x,1.)*step(0.,q.y)*step(q.y,1.);}void main(){float l=Q(u-vec2(t.x,0.)),r2=Q(u+vec2(t.x,0.)),m2=Q(u-vec2(0.,t.y)),n=Q(u+vec2(0.,t.y));o=vec4((l+r2+m2+n-texture(b,u).x*t.y*t.y)*.25,0.,0.,1.);}'),
     ziehe: programm('float Q(vec2 q){return texture(b,q).x*step(0.,q.x)*step(q.x,1.)*step(0.,q.y)*step(q.y,1.);}void main(){float l=Q(u-vec2(t.x,0.)),r2=Q(u+vec2(t.x,0.)),m2=Q(u-vec2(0.,t.y)),n=Q(u+vec2(0.,t.y));o=vec4(texture(a,u).xy-vec2(r2-l,n-m2)*.5/t.y,0.,1.);}'),
     zeige: programm('float h(vec2 q){return texture(a,q).x;}void main(){float c=h(u);vec2 e=t*7.;float w=(h(u+vec2(e.x,0.))+h(u-vec2(e.x,0.))+h(u+vec2(0.,e.y))+h(u-vec2(0.,e.y)))*.25;float li=clamp((h(u+vec2(e.x,-e.y)*1.5)-h(u+vec2(-e.x,e.y)*1.5))*.55,-1.,1.);float A=(1.-exp(-pow(c*.7+w*.4+1e-5,.72)*1.75))*k;vec3 F=mix(vec3(.66,.69,.76),vec3(.95,.96,1.),clamp(.5+li*.5+c*.22,0.,1.));float z=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;A=clamp(A+z/255.*step(.002,A),0.,.92);o=vec4(F*A,A);}')
@@ -706,7 +699,7 @@ function glutMotor(canvas, { gitter: GH = 150, druck: DRUCK = 26, takt: TAKT = 1
     // Volle Genauigkeit: Mit halber wäre der Rauch nach einer Minute weg.
     du = paar(Math.round((seite + 2 * RAUM) * LUFT), Math.round((1 + 2 * RAUM) * LUFT), genau ? 32 : 2);
     wo = feld(Math.round(720 * seite), 720, 8);
-    akku = feld(wo.b, wo.h, 4);   // Halbe Genauigkeit: In 8 Bit bliebe beim Ausblenden ein Rest stehen.
+    akku = feld(wo.b, wo.h, 4);
     if (glatt) { gl.deleteRenderbuffer(glatt.rb); gl.deleteFramebuffer(glatt.fb); }
     glatt = { rb: gl.createRenderbuffer(), fb: gl.createFramebuffer() };
     gl.bindRenderbuffer(gl.RENDERBUFFER, glatt.rb);
@@ -812,7 +805,6 @@ function glutMotor(canvas, { gitter: GH = 150, druck: DRUCK = 26, takt: TAKT = 1
     const K = new Float32Array(FAHNE * 4), b = fahnenBreite(q);
     const weg = Math.hypot(q.ex ?? 0, q.ey ?? 0), rx = weg > 0.004 ? q.ex / weg : 0, ry = weg > 0.004 ? q.ey / weg : 1;
     const breit = a => b[0] * (1 + a * 1.5) + b[1] * a * (0.35 + 0.65 * Math.min(a, 3) / 3), M = e.marken, alt = Math.min(e.uG - M[n - 1].t, fahnenZeit());
-    // An festen Altern abgetastet: An den Marken ruckte die ganze Fläche bei jeder neuen.
     const kopf = { x: q.gx, y: q.gy, t: e.uG }, bei = i => i < 0 ? kopf : M[Math.min(i, n - 1)];
     let i = 0;
     for (let k = 0; k < FAHNE; k++) {
@@ -1047,7 +1039,6 @@ function glutMotor(canvas, { gitter: GH = 150, druck: DRUCK = 26, takt: TAKT = 1
     for (const x of felder()) { gl.bindFramebuffer(gl.FRAMEBUFFER, x.fb); gl.clear(gl.COLOR_BUFFER_BIT); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.clear(gl.COLOR_BUFFER_BIT);
   }
-  // Die Farbformel steht hier, weil der Motor im Worker nichts außerhalb nutzen darf.
   const WANDER = { rainbow: 40, galaxy: 36 };
   const STOPPS = [[139, 92, 246], [48, 82, 235], [255, 111, 181]];
   const hell = z => { const hoch = Math.max(...z, 1); return z.map(n => +(0.3 + 0.7 * n / hoch).toFixed(3)); };
@@ -1081,7 +1072,6 @@ function glutMotor(canvas, { gitter: GH = 150, druck: DRUCK = 26, takt: TAKT = 1
   };
 }
 
-// Auch dieser Quelltext geht in den Worker.
 function rauchLaeufer(motorBau, planen, abbrechen, melde) {
   let motor = null, raf = 0, zuletzt = 0, tempo = 1, pause = true;
   function bild(jetzt) {
@@ -1240,8 +1230,7 @@ function bildRauchMotor(canvas, { hoehe: DH = 560, gitter: GH = 144, druck: DRUC
   };
 }
 
-// "bild" erst nach zwei Bildern melden: Vorher ist die Fläche unsichtbar, und das alte Bild darf
-// darunter noch nicht weg sein.
+// "bild" erst nach zwei Bildern melden, vorher ist die Fläche noch unsichtbar.
 function bildRauchLaeufer(motorBau, planen, abbrechen, melde) {
   let motor = null, raf = 0, zuletzt = 0, nr = 0;
   const stopp = () => { if (raf) abbrechen(raf); raf = 0; };
@@ -1327,7 +1316,6 @@ function zeichneFunken(ctx, b, h, art, seed) {
   }
 }
 
-// Ränder auf der Gegenseite wiederholt, damit die Textur beim Schieben nahtlos bleibt.
 function zeichneSchnee(ctx, b, h, art, seed) {
   const z = zufall(seed);
   const spez = { fern: { n: 620, r: [1.0, 1.9], a: 0.75 }, mitte: { n: 260, r: [1.9, 3.4], a: 0.85 }, nah: { n: 55, r: [4.5, 8.5], a: 0.8 } }[art];
@@ -1592,7 +1580,6 @@ const TEXTUR_BAU = {
   glitzerB: m => ({ b: m.b, h: m.h, zeichne: (c, b, h) => zeichneFunken(c, b, h, 'B', 23) }),
   glitzerC: m => ({ b: m.b, h: m.h, zeichne: (c, b, h) => zeichneFunken(c, b, h, 'C', 37) }),
   glitzerD: m => ({ b: m.b, h: m.h, zeichne: (c, b, h) => zeichneFunken(c, b, h, 'D', 51) }),
-  // 0,6 Fensterhöhen, passend zum CSS.
   schneeFern: m => ({ b: m.b, h: Math.round(m.h * 0.6), zeichne: (c, b, h) => zeichneSchnee(c, b, h, 'fern', 5) }),
   schneeMitte: m => ({ b: m.b, h: Math.round(m.h * 0.6), zeichne: (c, b, h) => zeichneSchnee(c, b, h, 'mitte', 6) }),
   schneeNah: m => ({ b: m.b, h: Math.round(m.h * 0.6), zeichne: (c, b, h) => zeichneSchnee(c, b, h, 'nah', 7) }),
@@ -1607,7 +1594,6 @@ const TEXTUR_BAU = {
   sternschnuppe: () => ({ b: 512, h: 32, zeichne: zeichneSternschnuppe }),
   regenA: m => ({ b: m.b, h: m.h, zeichne: (c, b, h) => zeichneRegen(c, b, h, 'A', 41) }),
   regenB: m => ({ b: m.b, h: m.h, zeichne: (c, b, h) => zeichneRegen(c, b, h, 'B', 43) }),
-  // Halbe Kantenlänge, weil die Fläche im CSS doppelt so groß wie der Tropfen ist.
   regenTropfen: () => ({ b: 96, h: 96, zeichne: c => zeichneWassertropfen(c, 48, 48, 24, 1) })
 };
 
@@ -1635,8 +1621,7 @@ function bereichZuruecksetzen(settings, bereich, standard) {
   return neu;
 }
 
-// Im Zweifel verbergen: Ist der Streamer-Modus nicht lesbar, gilt bei automatischem Verbergen
-// "verborgen".
+// Ist der Streamer-Modus nicht lesbar, gilt im Zweifel "verborgen".
 function fortschrittText(k) {
   if (k.verdeckt) return 'Locked';
   if (k.ziel == null) return 'Complete';
@@ -1809,7 +1794,7 @@ function kategorieEntfernt(prev, kategorie) {
   };
 }
 
-// Solange verborgen ist, keine Gesamtzahl zeigen, sie enthielte die privaten Bilder.
+// Verborgen keine Gesamtzahl zeigen, sie enthielte die privaten Bilder.
 function standBeschriftung(wann, anzahl, verborgen) {
   return verborgen ? wann : wann + ' (' + anzahl + ' image' + (anzahl === 1 ? '' : 's') + ')';
 }
@@ -1839,8 +1824,7 @@ function tastenKombi(e) {
 
 const istFunktionstaste = code => /^F([1-9]|1\d|2[0-4])$/.test(code || '');
 
-// Nur Tasten, die beim Tippen nicht vorkommen; Ctrl mit Alt ist AltGr, unter macOS tippt auch Alt
-// allein Zeichen.
+// Ctrl mit Alt ist AltGr, unter macOS tippt auch Alt allein Zeichen.
 const istMacOS = () => typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(String(navigator.platform || navigator.userAgent || ''));
 function pruefeTaste(kombi, andere, mac = istMacOS()) {
   if (kombi === '' || kombi == null) return { ok: true };
@@ -1864,8 +1848,7 @@ function tastenText(kombi) {
 
 const FALLBACK_CATEGORY = 'Uncategorized';
 
-// Gegen Dekompressionsbomben: Die Größen im Zentralverzeichnis können lügen, deshalb wird beim
-// Entpacken mitgezählt.
+// Gegen Dekompressionsbomben: Die Größenangaben im ZIP können lügen.
 const ZIP_MAX_ENTRY_BYTES = 100 * 1024 * 1024;
 const ZIP_MAX_TOTAL_BYTES = 4 * 1024 * 1024 * 1024;
 
@@ -1879,8 +1862,7 @@ const KACHEL_ZIEHEN = 'application/x-dynamicbackgrounds-image-id';
 const LEGACY_FALLBACK_CATEGORY = 'Standard';
 
 
-// Höchste id plus eins, nicht Anzahl plus eins: Sonst überschreibt der put ein vorhandenes Bild;
-// ids werden nie umnummeriert.
+// Höchste id plus eins, nicht Anzahl plus eins, sonst wird ein Bild überschrieben.
 function naechsteId(liste) {
   let hoechste = 0;
   for (const e of liste || []) {
@@ -1980,7 +1962,6 @@ const IMAGE_FORMATS = [
 ];
 const EXTENSIONS = IMAGE_FORMATS.flatMap((format) => format.extensions);
 const SUPPORTED_NAME = new RegExp(`\\.(?:${EXTENSIONS.join('|')})$`, 'i');
-// HEIC wird nicht angezeigt, gespeicherte Namen sollen die Endung aber nicht doppelt bekommen.
 const STRIPPABLE_EXTENSION = new RegExp(`\\.(?:${[...EXTENSIONS, 'heic'].join('|')})$`, 'i');
 const UPLOAD_FILTERS = [
   { name: 'All supported images', extensions: [...EXTENSIONS] },
@@ -2026,8 +2007,7 @@ function gleicheFelder(a, b) {
   return ka.every(k => a[k] === b[k]);
 }
 
-// Gelöscht wird nur, was ausdrücklich als gelöscht gemerkt ist, ein in der Liste fehlendes Bild
-// bleibt.
+// Gelöscht wird nur, was ausdrücklich als gelöscht gemerkt ist.
 function planeSchreiben(liste, basis, geloescht) {
   const puts = [];
   for (const item of liste || []) {
@@ -2072,8 +2052,7 @@ const bildDateiName = e => e.hash + '.' + e.ext;
 
 function planeSicherung({ neuerStand, staende, vorhandeneBilder, max }) {
   const alle = [...staende, neuerStand];
-  // Hat der neue Stand weniger als die Hälfte der Bilder, ging wohl etwas verloren, dann bleibt der
-  // größte Stand erhalten.
+  // Bei weniger als der Hälfte der Bilder ging wohl etwas verloren.
   const groesster = staende.reduce((g, s) => !g || s.images.length >= g.images.length ? s : g, null);
   const geschuetzt = groesster && neuerStand.images.length * 2 < groesster.images.length ? groesster : null;
   const loescheStaende = staende.filter(s => s !== geschuetzt).slice(0, Math.max(0, alle.length - max)).map(s => s.datei);
@@ -2109,7 +2088,6 @@ function beschreibeSpeicherfehler(err) {
 }
 
 const legacyTransitionMap = {
-  // rotateY auf einer vollflächigen Ebene läuft in Electron unrund.
   flip:     { type: 'spin' },
   svgwipe:  { type: 'wipe' },
   cube:     { type: 'spin' },
@@ -2169,7 +2147,6 @@ module.exports = meta => {
       categoryFilter: null,
       categoryFilters: []
     },
-    // Nur für fremde Themes mit eigener Hintergrundvariable.
     overwriteCSS: false,
     adjustment: {
       xPosition: 0,
@@ -2254,8 +2231,6 @@ module.exports = meta => {
     } catch (e) { }
   }
 
-  // Direkt nach dem Öffnen des Managers hat der Zwischenspeicher für nicht gewählte Bilder noch kein
-  // src.
   function ensureSlideSrc(item) {
     if (!item.src && item.image) {
       item._slideURL = URL.createObjectURL(item.image);
@@ -2270,7 +2245,6 @@ module.exports = meta => {
     item._slideURL = null;
   }
 
-  // Dekodiert kostet ein Bild Breite * Höhe * 4 Bytes, deshalb zeigt das Raster Vorschauen.
   const THUMB_WIDTH = 480;
 
   function ensureThumbURL(item) {
@@ -2314,7 +2288,6 @@ module.exports = meta => {
     return [runtime.settings, settingsStore.setze];
   }
 
-  // Jede Änderung an den Einstellungen läuft hier durch, damit das Anwenden an einer Stelle bleibt.
   function setzeEinstellung(gruppe, schluessel, wert) {
     if (!erfolge.erlaubt(gruppe, schluessel, wert)) return;
     settingsStore.setze(prev => gruppe
@@ -2372,8 +2345,6 @@ module.exports = meta => {
     }
   }
 
-  // data-adjusting nimmt kurz den Übergang vom Filter, falls ein Übergangseffekt selbst über filter
-  // läuft.
   let anpassenTimer = null;
   function zeigeAnpassung(schluessel, wert) {
     const a = ANPASSUNGEN[schluessel];
@@ -2482,8 +2453,7 @@ module.exports = meta => {
   let offenerManager = null;
   let pluginLaeuft = false;
 
-  // Eine abgelöste Quelle kann noch als Hintergrund stehen, deshalb wird sie erst beim Abschalten
-  // widerrufen.
+  // Kann noch als Hintergrund stehen, deshalb erst beim Abschalten widerrufen.
   const abgeloesteQuellen = new Set();
   function cacheAktualisieren(items) {
     const alt = new Map((runtime._cachedImages || []).map(e => [e.id, e]));
@@ -2527,12 +2497,11 @@ module.exports = meta => {
     return true;
   }
 
-  // Das Siegel erkennt nur Änderungen an der Datei, das Geheimnis steht im Klartext im Code.
-  // ERFOLGE_ALLES_FREI ist nur zum Testen und muss vor dem Release false sein.
+  // Nur zum Testen, muss vor dem Release false sein.
   const ERFOLGE_ALLES_FREI = false;
   const erfolge = function () {
     const SCHLUESSEL = 'achievements';
-    const FORMAT = 2;                     // Das Siegel von Format 1 gilt weiter.
+    const FORMAT = 2;
     const GEHEIMNIS = 'DynamicBackgrounds.achievements.v1.7f3c0b9e5a21';
     const TAKT_MS = 60000;
     const TAKT_MAX_MS = 70000;
@@ -3036,8 +3005,7 @@ module.exports = meta => {
     }
     const titelListe = s => ERFOLGE_ALLES_FREI ? KATALOG.map(k => ({ id: k.id, name: k.name })) : s ? KATALOG.filter(k => (s.stufen[k.id]?.s || 0) >= goldStufe(k)).map(k => ({ id: k.id, name: k.name })) : [];
     const statusVon = (b, r) => !frei(b, r) ? 'locked' : GEBAUT.has(b.id) ? 'free' : 'soon';
-    // nachsichtig: Vor dem Lesen des Stands bleibt ein gebautes Extra stehen, damit die Wahl den Start
-    // überlebt.
+    // nachsichtig: Vor dem Laden bleibt ein Extra stehen, damit die Wahl den Start überlebt.
     function pruefeWert(gruppe, schluessel, wert, nachsichtig) {
       const bs = BELOHNUNGEN.filter(b => b.feld && b.feld[0] === gruppe && b.feld[1] === schluessel);
       if (!bs.length || wert === bs[0].standard) return true;
@@ -3176,7 +3144,6 @@ module.exports = meta => {
       const liste = runtime.settings?.privateCategories;
       return { z, sig: (z.verborgen ? '1' : '0') + '|' + (Array.isArray(liste) ? liste.join('\n') : '') };
     }
-    // Netz unter dem Zuhörer, der nach einem Discord-Update still werden kann.
     function pollAbgleichen() {
       const noetig = runtime.settings?.privacyAuto !== false;
       if (noetig && !poll) poll = setInterval(pruefe, 2000);
@@ -3274,7 +3241,6 @@ module.exports = meta => {
       for (const [el, e] of gemerkt) gibFrei(el, e);
       gemerkt.clear();
     }
-    // Fehlt Discords Funktion, wird die Ebene nur unsichtbar gemacht.
     const VIEWER_SCHLUESSEL = 'Media Viewer Modal';
     function schliesseViewer(el) {
       try { Webpack.getModule(Filters.byStrings('onCloseCallback', '.find(', '.filter(', '.setState('), { searchExports: true })?.(VIEWER_SCHLUESSEL); } catch (err) { }
@@ -3292,7 +3258,6 @@ module.exports = meta => {
       ebene.style.display = 'none';
       gemerkt.set(ebene, e);
     }
-    // Eine Großansicht, die beim Verbergen noch lädt, erscheint erst danach.
     let nachsuche = null;
     function beendeNachsuche() {
       nachsuche?.forEach(clearTimeout);
@@ -3341,15 +3306,11 @@ module.exports = meta => {
     return { durchsuche, gibAlleFrei, anzahl: () => gemerkt.size };
   }();
 
-  // Ohne Klassennamen von Discord: Die Vorfahren der Bildebene bekommen ein Attribut, CSS blendet
-  // alle Geschwister aus.
   const fotoModus = function () {
     let art = null, markiert = [], rasten = null, nachlauf = null;
     const hoerer = new Set();
     const melde = () => hoerer.forEach(fn => { try { fn(art); } catch (err) { console.error(err); } });
 
-    // Auf einen Klick kann noch ein Kontextmenü-Ereignis folgen; verliert das Fenster den Fokus, kommt
-    // das Loslassen nie an.
     function verschluckeNachfolger(typen, endeTypen, loslassTypen = []) {
       nachlauf?.abort();
       const ac = new AbortController();
@@ -3471,8 +3432,7 @@ module.exports = meta => {
     return { start, stop, beiTaste, waehleZeile, zeile: () => zeile, abonniereZeile: fn => { zeilenHoerer.add(fn); return () => zeilenHoerer.delete(fn); } };
   }();
 
-  // Gelöscht wird nur ausdrücklich Gemerktes: "Alles löschen, was nicht in der Liste steht" hat bei
-  // gleichzeitigen Schreibwegen Bilder verloren.
+  // Nie alles löschen, was in der Liste fehlt, das hat schon Bilder verloren.
   const speicher = (() => {
     const STORE = 'images';
     let kette = Promise.resolve();
@@ -3488,7 +3448,6 @@ module.exports = meta => {
       return lauf;
     }
 
-    // Ist eine Datenbank, die schon Bilder hatte, leer, ist das ein Verlust und kein frischer Start.
     function hatteBilder() {
       if (hatteBilderMerker === undefined) hatteBilderMerker = !!Data.load(meta.slug, 'hatteBilder');
       return hatteBilderMerker;
@@ -3550,7 +3509,6 @@ module.exports = meta => {
           if (dbAnzahl) {
             merkeBilder();
           } else if (neuAngelegt && (hatteBilder() || (rettung && offen.length))) {
-            // Ein kleiner Stand soll die guten Sicherungen nicht verdrängen.
             sicherung.sperren();
             if (rettung && offen.length) {
               verlustGemeldet = true;
@@ -3578,8 +3536,7 @@ module.exports = meta => {
         const db = await openDB(STORE);
         try {
           if (neuAngelegtZaehler !== zaehlerVorher && basis.size) {
-            // Die Datenbank ist mitten in der Sitzung verschwunden: Nur die Änderungen zu schreiben würde den
-            // Verlust verdecken.
+            // Nur die Änderungen zu schreiben würde den Verlust verdecken.
             basis.clear();
             sicherung.sperren();
             const verloren = new Error('The image database was recreated.');
@@ -3597,8 +3554,7 @@ module.exports = meta => {
       }).catch(melde);
     }
 
-    // Alte ids bleiben als gelöscht gemerkt, damit ein veraltetes Schreiben sie nicht zurückbringt;
-    // uebernehmen läuft noch innerhalb der Kette.
+    // Alte ids bleiben gemerkt, sonst bringt ein veraltetes Schreiben sie zurück.
     function ersetzen(vorlagen, alteIds, uebernehmen) {
       return einreihen(async () => {
         if (!geladen) throw new Error('The images are not loaded, nothing was changed.');
@@ -3661,7 +3617,6 @@ module.exports = meta => {
           fertig();
           if (runtime._cachedImages.length) schreiben(() => runtime._cachedImages);
         };
-        // Bei einer Blockade darf die Kette nicht hängen.
         req.onblocked = () => { alte = bisherige(); blockiert(); fertig(); };
         req.onerror = e => { fehler(e.target?.error); fertig(); };
       }));
@@ -3673,8 +3628,7 @@ module.exports = meta => {
     return { lade, schreiben, ersetzen, loesche, merkeLoeschung, zuruecksetzen, leeren, naechsteNachGeloeschten, abmelden, istGeladen: () => geladen, meldeLadefehler };
   })();
 
-  // Discords IndexedDB kann von allein leer werden, deshalb liegt eine Kopie im
-  // BetterDiscord-Ordner.
+  // Discords IndexedDB kann von allein leer werden, deshalb die Kopie als Datei.
   const SICHERUNG_ORDNER = 'DynamicBackgrounds-backup';
   const sicherung = (() => {
     const MAX_STAENDE = 3;
@@ -3723,8 +3677,7 @@ module.exports = meta => {
       }
     }
 
-    // Defekte Stände werden verschoben statt gelöscht; ist einer nur unlesbar, darf der Lauf nichts
-    // aufräumen.
+    // Defekte Stände werden verschoben, nie gelöscht.
     async function liesStaende() {
       const { fs, path } = dateisystem();
       const verz = path.join(wurzel(), 'stands');
@@ -3890,7 +3843,6 @@ module.exports = meta => {
       }
 
       for (const n of plan.loescheStaende) await entferne(path.join(standVerz, n));
-      // Sonst wären die Bilder eines nur gesperrten Stands sofort weg.
       if (!unlesbar && !verschoben) for (const n of plan.loescheBilder) await entferne(path.join(bilderVerz, n));
       await liesStaende();
       console.log('[DynamicBackgrounds] Backup ' + (neuerStand ? 'written' : 'repaired') + ': ' + eintraege.length + ' image(s), ' + plan.schreibeBilder.length + ' new file(s).');
@@ -3924,8 +3876,7 @@ module.exports = meta => {
       for (const eintrag of stand.images) {
         const name = bildDateiName(eintrag);
         try {
-          // Ohne encoding: null liefert readFile im Renderer einen String, und Bytes über 127 gehen
-          // verloren.
+          // Ohne encoding: null liefert readFile einen String und zerstört die Bytes.
           const bytes = new Uint8Array(await aufruf(fs.readFile, path.join(verz, name), { encoding: null }));
           if (hex(await crypto.subtle.digest('SHA-256', bytes)) !== eintrag.hash) throw new Error('damaged');
           out.push({ eintrag, datei: new File([bytes], eintrag.name || name, { type: detectImageType(bytes) || 'application/octet-stream' }) });
@@ -3987,7 +3938,6 @@ module.exports = meta => {
         records.forEach(item => ensureObjectURL(item));
         current.loaded = true;
         setReady(true);
-        // Speichert auch ohne Änderung, damit ein beim Laden gescheitertes Schreiben nachgeholt wird.
         setItems(records);
         backfillThumbs(records, () => setItems(list => [...list]));
       }).catch(error => {
@@ -4000,7 +3950,6 @@ module.exports = meta => {
         const owner = offenerManager === handle;
         if (owner) {
           offenerManager = null;
-          // Sonst nimmt ein abgelöster Manager dem neuen den Zuhörer weg.
           erfolge.managerZu();
         }
         if (!current.loaded) return;
@@ -4019,7 +3968,6 @@ module.exports = meta => {
 
   async function stelleWiederHer(stand, alteIds = []) {
     const dateien = await sicherung.ladeStand(stand);
-    // Ein Stand ohne Bilder darf die Sammlung nicht leeren.
     if (!dateien.length) throw new Error('This backup contains no images, nothing was changed.');
     const vorlagen = [];
     for (const { eintrag, datei } of dateien) {
@@ -4079,7 +4027,6 @@ module.exports = meta => {
       let pressedOutside = false;
 
       const isOutside = (target) => {
-        // Schon beim Drücken entfernte Elemente liegen scheinbar außen.
         if (target.isConnected === false) return false;
         if (findContainer(frame).contains(target)) return false;
         if (target.closest(`[id="${meta.slug}"]`)) return false;
@@ -4145,6 +4092,8 @@ module.exports = meta => {
     hidden: 'M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2zm4.31-.78l3.15 3.15.02-.16c0-1.66-1.34-3-3-3l-.17.01z',
     shuffle: 'M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z'
   };
+
+  const RING_PFAD = 'M36 1.5H40.5A30 30 0 0 1 70.5 31.5V67.5A3 3 0 0 1 67.5 70.5H31.5A30 30 0 0 1 1.5 40.5V4.5A3 3 0 0 1 4.5 1.5Z';
 
   function HeadBackdrop({ url }) {
     const [st, setSt] = useState({ urls: [url || null, null], front: 0, n: 0 });
@@ -4274,9 +4223,9 @@ module.exports = meta => {
     useMagnet(headRef);
 
     return jsx('div', { ref: headRef, className: 'DynamicBackgrounds-head' + (current ? ' hasCard' : '') }, [
-      // Der key erneuert die Ebenen beim Verbergen, sonst hält die auslaufende noch das alte Bild.
       jsx(HeadBackdrop, { key: 'bg' + epoche, url: current ? ensureThumbURL(current) : null }),
       jsx('div', { key: 'shade', className: 'DynamicBackgrounds-headShade' }),
+      jsx('div', { key: 'logo', className: 'DynamicBackgrounds-headLogo', role: 'img', 'aria-label': 'Lewdelle' }),
       jsx('div', { key: 'text', className: 'DynamicBackgrounds-headText' }, [
         jsx('div', { key: 'e', className: 'DynamicBackgrounds-headEyebrow' }, running ? 'Now playing' : 'Paused'),
         jsx('div', { key: 't', className: 'DynamicBackgrounds-headTitle', title }, title),
@@ -4290,11 +4239,12 @@ module.exports = meta => {
         }),
         jsx('div', { key: 'play', className: 'DynamicBackgrounds-playWrap' }, [
           jsx('svg', { key: 'ring', className: 'DynamicBackgrounds-ring', viewBox: '0 0 72 72', 'aria-hidden': 'true' }, [
-            jsx('circle', { key: 't', className: 'DynamicBackgrounds-ringTrack', cx: 36, cy: 36, r: 33 }),
-            jsx('circle', {
+            jsx('linearGradient', { key: 'g', id: 'DynamicBackgrounds-rimStroke', x1: 0, y1: 0, x2: 1, y2: 1 }, [['0', '#5fe6f2'], ['0.5', '#b9a0ff'], ['1', '#ff5fae']].map(([offset, farbe]) => jsx('stop', { key: offset, offset, stopColor: farbe }))),
+            jsx('path', { key: 't', className: 'DynamicBackgrounds-ringTrack', d: RING_PFAD }),
+            jsx('path', {
               key: 'b' + (clock ? clock.stamp : 0),
               className: 'DynamicBackgrounds-ringBar' + (ringRunning ? ' running' : ''),
-              cx: 36, cy: 36, r: 33, pathLength: 1, style: ringStyle
+              d: RING_PFAD, pathLength: 1, style: ringStyle
             })
           ]),
           jsx(HeadButton, {
@@ -4322,9 +4272,7 @@ module.exports = meta => {
     ]);
   }
 
-  // Transform direkt auf den Fächer: Eine CSS-Variable würde bei jeder Mausbewegung alle Karten neu
-  // berechnen lassen.
-  // Erst messen, dann schreiben.
+  // Keine CSS-Variable, sie würde bei jeder Mausbewegung alle Karten neu berechnen.
   function makeTilt(maxY, maxX, frontCard) {
     return {
       onMouseMove(e) {
@@ -4603,7 +4551,6 @@ module.exports = meta => {
       return out.sort(vergleicheKategorien);
     }, [settings.categories, groupedByCategory]);
 
-    // Verwaiste Kategorien kommen zurück in die Einstellungen.
     useEffect(() => {
       const known = new Set(settings.categories || []);
       const orphans = Object.keys(groupedByCategory)
@@ -4674,7 +4621,6 @@ module.exports = meta => {
 
       setImages(prev => prev.map(img => img.category === categoryToDelete ? { ...img, category: FALLBACK_CATEGORY } : img));
       setSettings(prev => kategorieEntfernt(prev, categoryToDelete));
-      // images muss in die Abhängigkeiten, sonst zählt die Rückfrage mit altem Stand.
     }, [images, setImages, setSettings]);
 
     const handleDownloadImage = useCallback(async (img) => {
@@ -4694,7 +4640,6 @@ module.exports = meta => {
         
         const fileName = exportDateiname(img, await bildEndung(blob));
 
-        // Über <a download>, weil der Renderer keinen verlässlichen Dateizugriff hat.
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -4733,7 +4678,6 @@ module.exports = meta => {
             continue;
           }
 
-          // Ordner je Kategorie, sonst wäre die Einteilung beim Wiederherstellen verloren.
           const folder = String(img.category || FALLBACK_CATEGORY).replace(/[\\/:*?"<>|]/g, '_');
           const name = eindeutigerName(folder + '/' + exportDateiname(img, await bildEndung(blob)), usedNames);
 
@@ -4805,7 +4749,6 @@ module.exports = meta => {
       if (vorher != null && currentId != null && vorher !== currentId && !prefersReducedMotion()) setWaveKey(k => k + 1);
     }, [currentId]);
 
-    // Am Fenster selbst, damit auch Kopf und Leiste Ziel sind.
     const upload = useUploader(settings.selectedCategory);
     const uploadRef = useRef(upload);
     uploadRef.current = upload;
@@ -5171,6 +5114,7 @@ module.exports = meta => {
             settings.selectedCategory ? jsx('div', {
               key: 'categoryBar',
               className: 'DynamicBackgrounds-categoryBar',
+              'data-open': settings.selectedCategory,
               children: [
                 jsx('button', {
                   key: 'back',
@@ -5282,8 +5226,6 @@ module.exports = meta => {
                               const zielOpacity = k.visible ? 1 : 0;
                               return { k, p, stil: stapelKartenStil(hoverEffekt, k, modus, reduziert), opacity: k.traveling ? 1 : (preloadCache.current.has(p.id) ? zielOpacity : 0), zielOpacity };
                             }).filter(Boolean);
-                            // Leere Gegenstücke unter den Karten bilden den Rahmen, weil ein Filter auf dem Stapel die GPU
-                            // bremst.
                             const ringe = eintraege.map(({ p, stil, opacity }) => jsx('div', {
                               key: 'ring' + p.id,
                               className: 'DynamicBackgrounds-stackRing',
@@ -5397,7 +5339,6 @@ module.exports = meta => {
     })
   }
 
-  // Der MutationObserver läuft noch vor dem nächsten Zeichnen.
   function watchReflow(grid, gone) {
     if (!grid) return;
     const before = Array.from(grid.children).filter(k => k !== gone).map(k => [k, k.getBoundingClientRect()]);
@@ -6173,7 +6114,6 @@ module.exports = meta => {
       menuRef.current?.querySelector('[role="menuitem"]:not([aria-disabled="true"])')?.focus();
     }, [stufe]);
 
-    // Esc darf den Manager nicht mitschließen.
     useEffect(() => {
       const aussen = e => { if (!wrapRef.current?.contains(e.target)) closeRef.current(false); };
       const taste = e => {
@@ -6505,7 +6445,6 @@ module.exports = meta => {
   }
 
   // Keine Tiefengrenze: Eine zu kleine ließe Knopf und Hintergrund unbemerkt ausbleiben.
-  // Gegen eine in sich zurückführende Kette werden besuchte Fibers gemerkt.
   const rerenderArea = (selector) => {
     try {
       const element = document.querySelector(selector);
@@ -6542,7 +6481,6 @@ module.exports = meta => {
           try {
             return Object.values(candidate).some(isHeaderBar);
           } catch {
-            // Fremde Module haben Getter, die werfen.
             return false;
           }
         });
@@ -6576,8 +6514,7 @@ module.exports = meta => {
       if (toolbarClass) rerenderArea(`.${toolbarClass.split(' ')[0]}`);
     },
 
-    // Discords Objekte bleiben unverändert, sonst bliebe der Knopf bei Wiederverwendung nach dem
-    // Abschalten stehen.
+    // Discords Objekte nicht verändern, sonst bleibt der Knopf nach dem Abschalten stehen.
     insert(args) {
       try {
         const toolbar = args[0]?.toolbar;
@@ -6739,7 +6676,6 @@ module.exports = meta => {
 
     const effectGrid = (label, kind, types, value, key, disabled) => {
       const effects = waehlbareArten(types, belohnungen, kind);
-      // EffectGrid kennt kein disabled, das fieldset sperrt seine Knöpfe.
       return e("fieldset", { className: "DynamicBackgrounds-settings-lock", disabled },
         e(EffectGrid, {
           label,
@@ -6969,7 +6905,6 @@ module.exports = meta => {
         disabled: disabled || aufStandard,
         title: aufStandard ? 'Already the default' : 'Reset to default (' + runde(standard) + suffix + ')',
         'aria-label': 'Reset ' + label + ' to default',
-        // Kein Fokuswechsel, sonst speichert der Regler noch seinen offenen Wert.
         onMouseDown: e => e.preventDefault(),
         onClick: zuruecksetzen
       }, jsx('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true' }, jsx('path', { d: BAR_ICONS.reset }))) : jsx('span', { key: 'x', 'aria-hidden': 'true' })
@@ -7132,8 +7067,6 @@ module.exports = meta => {
     ]);
   }
 
-  // Während der Aufnahme bleibt der Zuhörer der Tasten still, sonst löst die Taste ihre Funktion
-  // aus.
   function KeyRow({ label, name, note, schluessel, anderer }) {
     const [settings] = useSettings();
     const wert = settings[schluessel] ?? '';
@@ -7431,8 +7364,6 @@ module.exports = meta => {
           jsx(SliderRow, {
             key: 'speed', label: 'Speed', value: tr.ambientSpeed ?? defaultSettings.transition.ambientSpeed, min: 10, max: 600, step: 5, suffix: ' %', standard: defaultSettings.transition.ambientSpeed,
             disabled: (tr.ambient || 'none') === 'none',
-            // Beim Ziehen nur die CSS-Variable: Neue Keyframes würden die Glitch-Animation ständig neu
-            // starten.
             onLive: v => backgroundLayer.bgContainer()?.style.setProperty('--dynbg-ambient-factor', String(100 / (v || 100))),
             onCommit: v => setzeEinstellung('transition', 'ambientSpeed', v)
           }),
@@ -7529,7 +7460,6 @@ module.exports = meta => {
     }
   }
 
-  // Rückfrage im Knopf, weil Discords Dialoge hinter dem Manager liegen.
   function ResetErfolgeKnopf({ disabled }) {
     const [sicher, setSicher] = useState(false);
     useEffect(() => {
@@ -7699,7 +7629,6 @@ module.exports = meta => {
   }
 
   function stoppeUpdatePruefung() {
-    // Nach einem Fehlstart muss eine reparierte Fassung noch angeboten werden.
     if (nachFehlstart) {
       nachFehlstart = false;
       return;
@@ -7744,8 +7673,7 @@ module.exports = meta => {
       });
       runtime._cachedImages = records;
       if (verschoben) console.log('[DynamicBackgrounds] ' + verschoben + ' image(s) moved from "' + LEGACY_FALLBACK_CATEGORY + '" to "' + FALLBACK_CATEGORY + '".');
-      // Merker auch bei gescheitertem Schreiben setzen: Die Umstellung darf nie ein zweites Mal über
-      // eine selbst angelegte Kategorie 'Standard' laufen.
+      // Merker immer setzen, die Umstellung darf nie ein zweites Mal laufen.
       if (standardOffen) {
         Data.save(meta.slug, 'migrationen', { ...migrationen, standardKategorie: true });
         if (vorhanden) Data.save(meta.slug, 'settings', { ...runtime.settings });
@@ -7763,7 +7691,6 @@ module.exports = meta => {
     accentCache.clear();
     letzteAccentQuelle = null;
     quellenNetz.gibAlleFrei();
-    // Sonst bleiben alle Bilddaten im Speicher, obwohl das Plugin aus ist.
     runtime._cachedImages?.forEach(e => { releaseSlideSrc(e); clearObjectURL(e); });
     runtime._cachedImages = null;
     abgeloesteQuellen.forEach(url => URL.revokeObjectURL(url));
@@ -7920,8 +7847,6 @@ module.exports = meta => {
   const GLITCH_BURST_MS = 450;
   const GLITCH_BASE_PERIOD_MS = 6000;
 
-  // Keyframe-Marken sind Anteile der Periode, deshalb neu erzeugt: So bleibt der Ausbruch gleich
-  // lang.
   function updateGlitchKeyframes(speed) {
     const periodMs = GLITCH_BASE_PERIOD_MS * (100 / (speed || 100));
     const burstPct = Math.min(60, Math.max(0.2, (GLITCH_BURST_MS / periodMs) * 100));
@@ -7969,22 +7894,33 @@ module.exports = meta => {
   cursor: pointer;
 }
 
-/* Feste Farben: Das Plugin macht Discords Hintergrundvariablen transparent, ein Fallback in var()
-   greift dann nicht. */
+/* Feste Farben: Discords Hintergrundvariablen sind hier transparent. */
 .DynamicBackgrounds-popoutWrap,
 .DynamicBackgrounds-settings {
-  --dbm-surface: hsl(232 24% 7%);
-  --dbm-surface-raised: hsl(232 20% 11%);
-  --dbm-surface-hover: hsl(232 18% 15%);
-  --dbm-line: rgba(255, 255, 255, 0.07);
-  --dbm-text: #f4f5fa;
-  --dbm-text-muted: rgba(244, 245, 250, 0.6);
+  --dbm-surface: #131119;
+  --dbm-surface-raised: #262033;
+  --dbm-surface-hover: #342c46;
+  --dbm-field: #08060d;
+  --dbm-line: #383047;
+  --dbm-edge: #8e82a8;
+  --dbm-text: #f8f4fb;
+  --dbm-text-muted: #cbc2da;
+  --dbm-cyan: #5fe6f2;
+  --dbm-rose: #ff5fae;
+  --dbm-rim: linear-gradient(135deg, var(--dbm-cyan), #b9a0ff 50%, var(--dbm-rose));
+  --dbm-glow: -5px -4px 16px -5px rgba(95, 230, 242, 0.8), 5px 4px 16px -5px rgba(255, 95, 174, 0.85);
+  --dbm-glow-rest: -2px -2px 7px rgba(95, 230, 242, 0.35), 2px 2px 7px rgba(255, 95, 174, 0.35);
+  --dbm-heart: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-52 -48 104 92'%3E%3Cpath fill='%23fff' d='M0 42C-24 24-50 6-50-18C-50-36-37-46-24-46C-12-46-4-39 0-28C4-39 12-46 24-46C37-46 50-36 50-18C50 6 24 24 0 42Z'/%3E%3C/svg%3E");
 
-  --dbm-radius-lg: 18px;
-  --dbm-radius-md: 12px;
-  --dbm-radius-full: 999px;
+  --dbm-radius-lg: 3px 32px;
+  --dbm-radius-md: 2px 16px;
+  --dbm-radius-sm: 1px 9px;
+  --dbm-radius-ctl: 2px 14px;
+  --dbm-radius-swap: 14px 2px;
+  --dbm-radius-card: 3px 28px;
 
   --dbm-danger: #e0626b;
+  --dbm-danger-text: #ff9098;
   --dbm-accent: var(--db-accent-1, #ff4f9a);
   --dbm-accent-2: var(--db-accent-2, #8b5cf6);
   --dbm-on-accent: var(--db-accent-1-contrast, #020204);
@@ -8002,7 +7938,6 @@ module.exports = meta => {
   align-items: flex-start;
   justify-content: flex-end;
   padding: 12px 12px 8px 12px;
-  /* Nur die sichtbare Karte fängt Klicks, sonst verdeckt die Hülle das Symbol in der Toolbar. */
   pointer-events: none;
   background: none;
   box-shadow: none;
@@ -8011,8 +7946,6 @@ module.exports = meta => {
   background: none !important;
   box-shadow: none !important;
   backdrop-filter: none !important;
-  /* Discords Klasse legt die Hülle auf 420px fest, ohne max-content ragt der Manager rechts aus dem
-     Fenster. */
   width: max-content;
   max-width: calc(100vw - 16px);
 }
@@ -8021,7 +7954,6 @@ module.exports = meta => {
   position: relative;
   width: min(760px, 92vw);
   max-height: min(calc(100vh - 96px), 80vh);
-  /* Kein backdrop-filter, er würde bei laufendem Dauereffekt in jedem Frame neu rechnen. */
   background:
     radial-gradient(ellipse 110% 90% at 0% 0%, color-mix(in srgb, var(--dbm-accent) 18%, transparent), transparent 56%),
     radial-gradient(ellipse 100% 80% at 100% 100%, color-mix(in srgb, var(--dbm-accent-2) 10%, transparent), transparent 56%),
@@ -8029,7 +7961,7 @@ module.exports = meta => {
   color: var(--dbm-text);
   border-radius: var(--dbm-radius-lg);
   padding: 0 10px 18px 10px;
-  box-shadow: 0 0 0 1px var(--dbm-line), 0 28px 64px -10px rgba(0, 0, 0, 0.72);
+  box-shadow: 0 0 0 1px var(--dbm-line), 0 24px 60px rgba(0, 0, 0, 0.8);
   overflow: visible;
   display: flex;
   flex-direction: column;
@@ -8066,14 +7998,13 @@ module.exports = meta => {
   justify-content: space-between;
   gap: 16px;
   overflow: hidden;
-  border-radius: var(--dbm-radius-lg) var(--dbm-radius-lg) 0 0;
+  border-radius: 3px 32px 0 0;
   background: var(--dbm-surface);
   color: var(--dbm-text);
   box-sizing: border-box;
   padding-bottom: 20px;
 }
 
-/* Die hintere Ebene bleibt während der Blende sichtbar, sonst wird es in der Mitte dunkel. */
 .DynamicBackgrounds-headBg {
   position: absolute;
   inset: -40px;
@@ -8112,14 +8043,26 @@ module.exports = meta => {
 .DynamicBackgrounds-headCard {
   position: absolute;
   inset: 0;
-  border-radius: 9px;
+  border-radius: 2px 18px;
   background-position: center;
   background-size: cover;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.28), 0 10px 22px -6px rgba(0, 0, 0, 0.7);
+  box-shadow: var(--dbm-glow), 0 10px 22px -6px rgba(0, 0, 0, 0.7);
   rotate: -5deg;
   opacity: 0;
 }
 .DynamicBackgrounds-headCard.on { opacity: 1; }
+.DynamicBackgrounds-headCard::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 2px;
+  box-sizing: border-box;
+  border-radius: inherit;
+  background: var(--dbm-rim);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
 .DynamicBackgrounds-headCard.deal { animation-name: DynamicBackgrounds-cardIn; }
 @keyframes DynamicBackgrounds-cardIn {
   from { opacity: 0; transform: translateX(150px) rotate(16deg) scale(0.8); }
@@ -8203,8 +8146,14 @@ module.exports = meta => {
 }
 
 .DynamicBackgrounds-playWrap { transition: translate 320ms var(--dbm-ease-spring); }
-.DynamicBackgrounds-headControls > .DynamicBackgrounds-headBtn { transition: transform var(--dbm-dur-fast) var(--dbm-ease-spring), background-color var(--dbm-dur-fast) ease, color var(--dbm-dur-fast) ease, translate 320ms var(--dbm-ease-spring); }
+.DynamicBackgrounds-headControls > .DynamicBackgrounds-headBtn { transition: transform var(--dbm-dur-fast) var(--dbm-ease-spring), border-radius 250ms var(--dbm-ease-out), box-shadow var(--dbm-dur-fast) ease, color var(--dbm-dur-fast) ease, translate 320ms var(--dbm-ease-spring); }
 
+.DynamicBackgrounds-headLogo {
+  position: absolute; top: 9px; left: 22px; z-index: 3;
+  width: 95px; height: 42px; pointer-events: none;
+  background: url("data:image/webp;base64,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") left center / contain no-repeat;
+  filter: drop-shadow(0 0 5px rgba(0, 0, 0, 0.6));
+}
 .DynamicBackgrounds-headShade {
   position: absolute;
   inset: 0;
@@ -8272,26 +8221,29 @@ module.exports = meta => {
   width: 36px;
   height: 36px;
   padding: 0;
-  border: 0;
-  border-radius: var(--dbm-radius-full);
-  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--dbm-edge);
+  border-radius: var(--dbm-radius-ctl);
+  background: var(--dbm-surface-raised);
   color: var(--dbm-text);
   cursor: pointer;
-  transition: transform var(--dbm-dur-fast) var(--dbm-ease-spring), background-color var(--dbm-dur-fast) ease, color var(--dbm-dur-fast) ease;
+  transition: transform var(--dbm-dur-fast) var(--dbm-ease-spring), border-radius 250ms var(--dbm-ease-out), box-shadow var(--dbm-dur-fast) ease, color var(--dbm-dur-fast) ease;
 }
-.DynamicBackgrounds-headBtn:hover { transform: scale(1.1); background: rgba(255, 255, 255, 0.2); }
+.DynamicBackgrounds-headBtn:hover { transform: scale(1.1); border-radius: var(--dbm-radius-swap); border-color: transparent; background: linear-gradient(var(--dbm-surface-raised), var(--dbm-surface-raised)) padding-box, var(--dbm-rim) border-box; box-shadow: var(--dbm-glow); }
 .DynamicBackgrounds-headBtn:active { transform: scale(0.93); }
 .DynamicBackgrounds-headBtn:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
-.DynamicBackgrounds-headBtn[aria-pressed="true"] { background: var(--dbm-accent); color: var(--dbm-on-accent); }
+.DynamicBackgrounds-headBtn[aria-pressed="true"] { border: 2px solid transparent; background: linear-gradient(var(--dbm-accent), var(--dbm-accent)) padding-box, var(--dbm-rim) border-box; color: var(--dbm-on-accent); box-shadow: var(--dbm-glow); }
 
 .DynamicBackgrounds-headBtn.play {
   width: 56px;
   height: 56px;
+  border: 2px solid #0e0b14;
+  border-radius: 3px 24px;
   background: var(--dbm-accent);
   color: var(--dbm-on-accent);
-  box-shadow: 0 6px 20px -4px color-mix(in srgb, var(--dbm-accent) 70%, transparent);
+  box-shadow: none;
 }
-.DynamicBackgrounds-headBtn.play:hover { transform: scale(1.08); background: var(--dbm-accent); }
+.DynamicBackgrounds-headBtn.play:hover { transform: scale(1.08); border-radius: 3px 24px; border-color: var(--dbm-text); background: var(--dbm-accent); box-shadow: none; }
+.DynamicBackgrounds-headBtn.play:focus-visible { outline-offset: 10px; }
 
 .DynamicBackgrounds-playWrap {
   position: relative;
@@ -8299,23 +8251,24 @@ module.exports = meta => {
   height: 72px;
   display: grid;
   place-items: center;
+  border-radius: 3px 30px;
+  box-shadow: var(--dbm-glow);
 }
 .DynamicBackgrounds-ring {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  transform: rotate(-90deg);
   pointer-events: none;
   overflow: visible;
 }
-.DynamicBackgrounds-ring circle {
+.DynamicBackgrounds-ring path {
   fill: none;
   stroke-width: 3;
 }
-.DynamicBackgrounds-ringTrack { stroke: rgba(255, 255, 255, 0.18); }
+.DynamicBackgrounds-ringTrack { stroke: rgba(255, 255, 255, 0.45); }
 .DynamicBackgrounds-ringBar {
-  stroke: var(--dbm-accent);
+  stroke: url(#DynamicBackgrounds-rimStroke);
   stroke-linecap: butt;
   stroke-dasharray: 1 1;
   stroke-dashoffset: var(--ring-from, 1);
@@ -8350,7 +8303,9 @@ module.exports = meta => {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 4px 12px 16px 2px;
+  margin: 4px 0 4px;
+  padding: 0 12px 16px 2px;
+  border-bottom: 1px solid var(--dbm-line);
 }
 
 .DynamicBackgrounds-seg {
@@ -8358,20 +8313,22 @@ module.exports = meta => {
   flex: 0 0 auto;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  padding: 4px;
-  border-radius: var(--dbm-radius-full);
-  background: var(--dbm-surface-raised);
+  padding: 2px;
+  border-radius: var(--dbm-radius-md);
+  background: var(--dbm-field);
   box-shadow: inset 0 0 0 1px var(--dbm-line);
 }
 .DynamicBackgrounds-segThumb {
   position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: 4px;
-  width: calc(50% - 4px);
-  border-radius: var(--dbm-radius-full);
-  background: var(--dbm-accent);
-  box-shadow: 0 4px 14px -4px var(--dbm-accent);
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc(50% - 2px);
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: var(--dbm-radius-ctl);
+  background: linear-gradient(var(--dbm-surface-raised), var(--dbm-surface-raised)) padding-box, var(--dbm-rim) border-box;
+  box-shadow: var(--dbm-glow);
   transform: translateX(0);
   transition: transform 420ms var(--dbm-ease-spring);
 }
@@ -8385,10 +8342,10 @@ module.exports = meta => {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 30px;
+  height: 34px;
   padding: 0 16px;
   border: 0;
-  border-radius: var(--dbm-radius-full);
+  border-radius: var(--dbm-radius-ctl);
   background: none;
   color: var(--dbm-text-muted);
   font-size: 13px;
@@ -8400,7 +8357,8 @@ module.exports = meta => {
 }
 .DynamicBackgrounds-segBtn:hover { color: var(--dbm-text); }
 .DynamicBackgrounds-segBtn.on,
-.DynamicBackgrounds-segBtn.on:hover { color: var(--dbm-on-accent); }
+.DynamicBackgrounds-segBtn.on:hover { color: var(--dbm-text); }
+.DynamicBackgrounds-segBtn.on::before { content: "\\2713" / ""; color: var(--dbm-rose); }
 
 .DynamicBackgrounds-quickWrap {
   position: relative;
@@ -8415,10 +8373,9 @@ module.exports = meta => {
   gap: 8px;
   height: 38px;
   padding: 0 10px 0 14px;
-  border: 0;
-  border-radius: var(--dbm-radius-full);
-  background: var(--dbm-surface-raised);
-  box-shadow: inset 0 0 0 1px var(--dbm-line);
+  border: 1px solid var(--dbm-edge);
+  border-radius: var(--dbm-radius-ctl);
+  background: var(--dbm-field);
   color: var(--dbm-text);
   font-size: 13px;
   font-weight: 600;
@@ -8426,7 +8383,7 @@ module.exports = meta => {
   transition: background-color var(--dbm-dur-fast) ease, box-shadow var(--dbm-dur-fast) ease;
 }
 .DynamicBackgrounds-field:hover,
-.DynamicBackgrounds-field.open { background: var(--dbm-surface-hover); }
+.DynamicBackgrounds-field.open { border-color: transparent; background: linear-gradient(var(--dbm-field), var(--dbm-field)) padding-box, var(--dbm-rim) border-box; box-shadow: var(--dbm-glow); }
 .DynamicBackgrounds-field.filtered .DynamicBackgrounds-fieldIcon { color: var(--dbm-accent); }
 .DynamicBackgrounds-fieldIcon { flex: 0 0 auto; color: var(--dbm-text-muted); }
 .DynamicBackgrounds-fieldText {
@@ -8459,7 +8416,7 @@ module.exports = meta => {
   border-radius: var(--dbm-radius-lg);
   background: var(--dbm-surface-raised);
   color: var(--dbm-text);
-  box-shadow: 0 0 0 1px var(--dbm-line), 0 18px 40px -8px rgba(0, 0, 0, 0.75);
+  box-shadow: 0 0 0 1px var(--dbm-edge), 0 18px 40px -8px rgba(0, 0, 0, 0.75);
   z-index: 30;
   font-size: 14px;
   transform-origin: 24px 0;
@@ -8485,11 +8442,11 @@ module.exports = meta => {
 .DynamicBackgrounds-quickMenuItem:focus-visible { box-shadow: inset 0 0 0 2px var(--dbm-accent); }
 .DynamicBackgrounds-quickMenuText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .DynamicBackgrounds-quickCheck { flex: 0 0 auto; color: var(--dbm-accent); opacity: 0; }
-.DynamicBackgrounds-quickMenuItem.on { color: var(--dbm-accent); font-weight: 700; }
+.DynamicBackgrounds-quickMenuItem.on { color: color-mix(in srgb, var(--dbm-accent) 40%, var(--dbm-text)); font-weight: 700; }
 .DynamicBackgrounds-quickMenuItem.on .DynamicBackgrounds-quickCheck { opacity: 1; }
 
 .DynamicBackgrounds-moreWrap { position: relative; display: inline-flex; }
-.DynamicBackgrounds-barBtn.open { background: var(--dbm-surface-hover); color: var(--dbm-text); }
+.DynamicBackgrounds-barBtn.open { border-color: transparent; background: linear-gradient(var(--dbm-surface-raised), var(--dbm-surface-raised)) padding-box, var(--dbm-rim) border-box; color: var(--dbm-text); box-shadow: var(--dbm-glow); }
 .DynamicBackgrounds-moreMenu {
   position: absolute;
   top: calc(100% + 8px);
@@ -8503,9 +8460,9 @@ module.exports = meta => {
   padding: 6px;
   box-sizing: border-box;
   border-radius: var(--dbm-radius-lg);
-  background: hsl(232 20% 11%);
-  color: #f4f5fa;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 18px 40px -8px rgba(0, 0, 0, 0.75);
+  background: var(--dbm-surface-raised);
+  color: var(--dbm-text);
+  box-shadow: 0 0 0 1px var(--dbm-edge), 0 18px 40px -8px rgba(0, 0, 0, 0.75);
   z-index: 40;
   font-size: 14px;
   outline: none;
@@ -8529,19 +8486,19 @@ module.exports = meta => {
   transition: background-color var(--dbm-dur-fast) ease, color var(--dbm-dur-fast) ease;
 }
 .DynamicBackgrounds-moreItem:hover,
-.DynamicBackgrounds-moreItem:focus-visible { background: hsl(232 18% 15%); }
+.DynamicBackgrounds-moreItem:focus-visible { background: var(--dbm-surface-hover); }
 .DynamicBackgrounds-moreItem:focus-visible { box-shadow: inset 0 0 0 2px var(--dbm-accent); }
-.DynamicBackgrounds-moreIcon { flex: 0 0 18px; width: 18px; height: 18px; color: rgba(244, 245, 250, 0.6); }
+.DynamicBackgrounds-moreIcon { flex: 0 0 18px; width: 18px; height: 18px; color: var(--dbm-text-muted); }
 .DynamicBackgrounds-moreItem:is(:hover, :focus-visible) .DynamicBackgrounds-moreIcon { color: var(--dbm-accent); }
 .DynamicBackgrounds-moreText { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.DynamicBackgrounds-moreItem[aria-haspopup] > svg:last-child { color: rgba(244, 245, 250, 0.6); }
+.DynamicBackgrounds-moreItem[aria-haspopup] > svg:last-child { color: var(--dbm-text-muted); }
 .DynamicBackgrounds-moreItem.danger,
-.DynamicBackgrounds-moreItem.danger .DynamicBackgrounds-moreIcon { color: #e0626b; }
+.DynamicBackgrounds-moreItem.danger .DynamicBackgrounds-moreIcon { color: var(--dbm-danger-text); }
 .DynamicBackgrounds-moreItem.danger:is(:hover, :focus-visible) { background: rgba(209, 83, 83, 0.18); }
 .DynamicBackgrounds-moreItem.disabled { cursor: default; opacity: 0.6; }
 .DynamicBackgrounds-moreItem.disabled:hover { background: transparent; }
-.DynamicBackgrounds-moreItem.disabled .DynamicBackgrounds-moreIcon { color: rgba(244, 245, 250, 0.6); }
-.DynamicBackgrounds-moreSep { height: 1px; margin: 6px 8px; background: rgba(255, 255, 255, 0.07); }
+.DynamicBackgrounds-moreItem.disabled .DynamicBackgrounds-moreIcon { color: var(--dbm-text-muted); }
+.DynamicBackgrounds-moreSep { height: 1px; margin: 6px 8px; background: var(--dbm-line); }
 
 .DynamicBackgrounds-toolEnd {
   display: flex;
@@ -8557,26 +8514,28 @@ module.exports = meta => {
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 0;
-  border-radius: 50%;
+  border: 1px solid var(--dbm-edge);
+  border-radius: var(--dbm-radius-ctl);
   background: var(--dbm-surface-raised);
-  box-shadow: inset 0 0 0 1px var(--dbm-line);
   color: var(--dbm-text-muted);
   cursor: pointer;
-  transition: transform var(--dbm-dur) var(--dbm-ease-spring), background-color var(--dbm-dur-fast) ease, color var(--dbm-dur-fast) ease;
+  transition: transform var(--dbm-dur) var(--dbm-ease-spring), border-radius 250ms var(--dbm-ease-out), box-shadow var(--dbm-dur-fast) ease, color var(--dbm-dur-fast) ease;
 }
 .DynamicBackgrounds-barBtn:hover {
-  background: var(--dbm-surface-hover);
+  border-radius: var(--dbm-radius-swap);
+  border-color: transparent;
+  background: linear-gradient(var(--dbm-surface-raised), var(--dbm-surface-raised)) padding-box, var(--dbm-rim) border-box;
+  box-shadow: var(--dbm-glow);
   color: var(--dbm-text);
   transform: scale(1.1);
 }
 .DynamicBackgrounds-barBtn:active { transform: scale(0.92); }
 .DynamicBackgrounds-barBtn.primary {
+  border-color: var(--dbm-accent);
   background: var(--dbm-accent);
   color: var(--dbm-on-accent);
-  box-shadow: 0 4px 14px -4px var(--dbm-accent);
 }
-.DynamicBackgrounds-barBtn.primary:hover { filter: brightness(1.12); }
+.DynamicBackgrounds-barBtn.primary:hover { border-color: var(--dbm-text); background: var(--dbm-accent); color: var(--dbm-on-accent); }
 .DynamicBackgrounds-barSub {
   position: absolute;
   top: calc(100% + 2px);
@@ -8601,7 +8560,7 @@ module.exports = meta => {
   height: 16px;
   padding: 0 4px;
   box-sizing: border-box;
-  border-radius: 8px;
+  border-radius: 1px 8px;
   background: var(--dbm-accent);
   color: var(--dbm-on-accent);
   font-size: 10px;
@@ -8616,7 +8575,7 @@ module.exports = meta => {
 .DynamicBackgrounds-segBtn:focus-visible,
 .DynamicBackgrounds-chip:focus-visible,
 .DynamicBackgrounds-addTile:focus-visible {
-  outline: 2px solid var(--dbm-accent);
+  outline: 2px solid var(--dbm-text);
   outline-offset: 2px;
 }
 
@@ -8626,21 +8585,23 @@ module.exports = meta => {
   gap: 6px;
   height: 32px;
   padding: 0 14px;
-  border: 0;
-  border-radius: var(--dbm-radius-full);
+  border: 1px solid var(--dbm-edge);
+  border-radius: var(--dbm-radius-ctl);
   background: var(--dbm-surface-raised);
-  box-shadow: inset 0 0 0 1px var(--dbm-line);
   color: var(--dbm-text);
   font-size: 13px;
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  transition: transform var(--dbm-dur) var(--dbm-ease-spring), background-color var(--dbm-dur-fast) ease;
+  transition: transform var(--dbm-dur) var(--dbm-ease-spring), border-radius 250ms var(--dbm-ease-out), box-shadow var(--dbm-dur-fast) ease;
 }
 .DynamicBackgrounds-chip svg { flex: none; }
 .DynamicBackgrounds-chip:hover {
-  background: var(--dbm-surface-hover);
+  border-radius: var(--dbm-radius-swap);
+  border-color: transparent;
+  background: linear-gradient(var(--dbm-surface-raised), var(--dbm-surface-raised)) padding-box, var(--dbm-rim) border-box;
+  box-shadow: var(--dbm-glow);
   transform: translateX(-2px);
 }
 .DynamicBackgrounds-chip.delete {
@@ -8648,17 +8609,18 @@ module.exports = meta => {
 }
 .DynamicBackgrounds-chip.delete:hover,
 .DynamicBackgrounds-chip.delete:focus-visible {
-  background: #c62828;
-  color: #fff;
+  background: var(--dbm-danger-text);
+  color: #170712;
   transform: none;
 }
 
 .DynamicBackgrounds-chip.private[aria-pressed="true"] {
-  background: var(--dbm-accent);
+  border: 2px solid transparent;
+  background: linear-gradient(var(--dbm-accent), var(--dbm-accent)) padding-box, var(--dbm-rim) border-box;
   color: var(--dbm-on-accent);
-  box-shadow: none;
+  box-shadow: var(--dbm-glow);
 }
-.DynamicBackgrounds-chip.private[aria-pressed="true"]:hover { background: var(--dbm-accent); }
+.DynamicBackgrounds-chip.private[aria-pressed="true"]:hover { background: linear-gradient(var(--dbm-accent), var(--dbm-accent)) padding-box, var(--dbm-rim) border-box; }
 .DynamicBackgrounds-privateMark {
   flex: none;
   margin-left: 6px;
@@ -8672,6 +8634,27 @@ module.exports = meta => {
   padding: 0 12px 6px 2px;
   align-items: center;
 }
+.DynamicBackgrounds-categoryBar[data-open]::before {
+  content: attr(data-open);
+  order: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dbm-text);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.DynamicBackgrounds-categoryBar[data-open]::after {
+  content: '';
+  order: 1;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  background: var(--dbm-rose);
+  mask: var(--dbm-heart) center / contain no-repeat;
+}
+.DynamicBackgrounds-categoryBar > .DynamicBackgrounds-chip.delete { order: 2; }
 
 .DynamicBackgrounds-categoryButton {
   display: flex;
@@ -8680,7 +8663,7 @@ module.exports = meta => {
   width: 32px;
   height: 32px;
   border: none;
-  border-radius: 50%;
+  border-radius: var(--dbm-radius-ctl);
   background: var(--dbm-surface-raised);
   color: var(--dbm-text);
   font-size: 18px;
@@ -8700,16 +8683,17 @@ module.exports = meta => {
   flex: 1;
   height: 36px;
   padding: 0 14px;
-  border-radius: var(--dbm-radius-full);
-  border: none;
-  background: var(--dbm-surface-raised);
-  box-shadow: inset 0 0 0 1px var(--dbm-line);
+  border-radius: var(--dbm-radius-ctl);
+  border: 1px solid var(--dbm-edge);
+  background: var(--dbm-field);
   color: var(--dbm-text);
   font-size: 14px;
   outline: none;
 }
 .DynamicBackgrounds-categoryInput:focus {
-  box-shadow: inset 0 0 0 2px var(--dbm-accent);
+  border-color: transparent;
+  background: linear-gradient(var(--dbm-field), var(--dbm-field)) padding-box, var(--dbm-rim) border-box;
+  box-shadow: var(--dbm-glow);
 }
 
 
@@ -8761,7 +8745,7 @@ module.exports = meta => {
   overflow: visible;
   min-height: 0;
   cursor: pointer;
-  border-radius: 10px;
+  border-radius: var(--dbm-radius-card);
   transition: transform 180ms cubic-bezier(0.22,0.61,0.36,1), background-color 180ms ease;
 }
 
@@ -8786,7 +8770,7 @@ module.exports = meta => {
   bottom: 0;
   width: 190px;
   height: 120px;
-  border-radius: 10px;
+  border-radius: var(--dbm-radius-card);
   pointer-events: none;
   will-change: transform;
   backface-visibility: hidden;
@@ -8826,10 +8810,10 @@ module.exports = meta => {
   min-width: 22px;
   box-sizing: border-box;
   padding: 2px 8px;
-  border-radius: var(--dbm-radius-full);
-  background: rgba(8, 9, 18, 0.82);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: var(--dbm-text-muted);
+  border-radius: var(--dbm-radius-sm);
+  background: #0e0b14;
+  border: 1px solid var(--dbm-edge);
+  color: var(--dbm-text);
   font-size: 11px;
   font-weight: 700;
   line-height: 16px;
@@ -8851,8 +8835,8 @@ module.exports = meta => {
   display: block;
   width: 190px;
   height: 120px;
-  border-radius: 10px;
-  box-shadow: 0 10px 26px rgba(0,0,0,0.45);
+  border-radius: var(--dbm-radius-card);
+  box-shadow: var(--dbm-glow-rest), 0 10px 26px rgba(0,0,0,0.45);
   pointer-events: auto;
   will-change: transform;
   backface-visibility: hidden;
@@ -8865,16 +8849,22 @@ module.exports = meta => {
   box-sizing: border-box;
   object-fit: cover;
   border-radius: inherit;
-  border: 1px solid rgba(255,255,255,0.13);
+  border: 2px solid transparent;
+  background: linear-gradient(var(--dbm-surface), var(--dbm-surface)) padding-box, var(--dbm-rim) border-box;
 }
 .DynamicBackgrounds-stackCard.is-queued {
   box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+}
+:is(.DynamicBackgrounds-popoutWrap[data-frame="golden"], .DynamicBackgrounds-popoutWrap[data-frame="rainbow"]) .DynamicBackgrounds-stackImg {
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: none;
 }
 
 .DynamicBackgrounds-categoryLabel {
   display: flex;
   align-items: baseline;
   justify-content: center;
+  color: var(--dbm-text);
   gap: 8px;
   margin-top: 10px;
   padding: 0 2px;
@@ -8917,8 +8907,16 @@ module.exports = meta => {
   inset: 0;
   z-index: 2;
   border-radius: inherit;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
   pointer-events: none;
+}
+.DynamicBackgrounds-imageWrapper:is(:hover, .selected, :focus-visible)::before {
+  padding: 2px;
+  box-sizing: border-box;
+  background: var(--dbm-rim);
+  box-shadow: none;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
 }
 
 .DynamicBackgrounds-image {
@@ -8939,18 +8937,16 @@ module.exports = meta => {
 .DynamicBackgrounds-imageWrapper:hover {
   translate: 0 -3px;
   transform: perspective(700px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
-  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.55);
+  box-shadow: var(--dbm-glow), 0 14px 28px rgba(0, 0, 0, 0.55);
   transition: outline-color 400ms, box-shadow 300ms, translate 360ms var(--dbm-ease-spring), transform 140ms var(--dbm-ease-out);
 }
 
 .DynamicBackgrounds-imageWrapper.selected {
-  outline-color: var(--dbm-accent);
-  outline-offset: 2px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3), 0 0 14px 1px color-mix(in srgb, var(--dbm-accent) 35%, transparent);
+  box-shadow: var(--dbm-glow), 0 4px 12px rgba(0, 0, 0, 0.3);
 }
 
 .DynamicBackgrounds-imageWrapper.selected:hover {
-  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.55), 0 0 14px 1px color-mix(in srgb, var(--dbm-accent) 35%, transparent);
+  box-shadow: var(--dbm-glow), 0 14px 28px rgba(0, 0, 0, 0.55);
 }
 
 .DynamicBackgrounds-imageWrapper:focus-visible {
@@ -8976,7 +8972,7 @@ module.exports = meta => {
   display: flex;
   padding: 4px;
   border: none;
-  border-radius: var(--dbm-radius-full);
+  border-radius: var(--dbm-radius-ctl);
   color: #fff;
   cursor: pointer;
   opacity: 0;
@@ -9043,13 +9039,21 @@ module.exports = meta => {
   translate: -50% 0;
   z-index: 3;
   padding: 2px 9px;
-  border-radius: var(--dbm-radius-full);
-  background-color: var(--dbm-accent);
-  color: var(--dbm-on-accent);
+  border-radius: var(--dbm-radius-sm);
+  background-color: var(--dbm-text);
+  color: #170712;
   font-size: 11px;
   font-weight: 800;
   line-height: 16px;
   pointer-events: none;
+}
+
+.DynamicBackgrounds-nowBadge::before { content: "\\25B6\\00A0" / ""; }
+.DynamicBackgrounds-stackNow > .DynamicBackgrounds-nowBadge {
+  top: auto;
+  bottom: 8px;
+  left: 8px;
+  translate: none;
 }
 
 .DynamicBackgrounds-imageData {
@@ -9077,7 +9081,7 @@ module.exports = meta => {
 
 .DynamicBackgrounds-imageData span {
   padding: 1px 8px;
-  border-radius: var(--dbm-radius-full);
+  border-radius: var(--dbm-radius-ctl);
   background: color-mix(in srgb, var(--dbm-surface) 90%, transparent);
   color: var(--dbm-text-muted);
   font-size: 11px;
@@ -9118,7 +9122,7 @@ module.exports = meta => {
   font-size: 12px;
   font-weight: 600;
 }
-.DynamicBackgrounds-imageError svg { opacity: 0.7; }
+.DynamicBackgrounds-imageError svg { color: var(--dbm-danger-text); }
 
 .DynamicBackgrounds-confirm {
   position: absolute;
@@ -9147,23 +9151,24 @@ module.exports = meta => {
 .DynamicBackgrounds-confirmCancel {
   border: 0;
   padding: 6px 14px;
-  border-radius: var(--dbm-radius-full);
+  border-radius: var(--dbm-radius-ctl);
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
   transition: transform var(--dbm-dur-fast) var(--dbm-ease-spring), background-color var(--dbm-dur-fast) ease;
 }
 .DynamicBackgrounds-confirmDelete {
-  background: #d6403f;
-  color: #fff;
+  background: var(--dbm-danger-text);
+  color: #170712;
 }
 .DynamicBackgrounds-confirmCancel {
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--dbm-surface-raised);
   color: var(--dbm-text);
 }
 .DynamicBackgrounds-confirmDelete:hover,
 .DynamicBackgrounds-confirmCancel:hover {
   transform: scale(1.07);
+  box-shadow: var(--dbm-glow);
 }
 .DynamicBackgrounds-confirmDelete:focus-visible,
 .DynamicBackgrounds-confirmCancel:focus-visible {
@@ -9184,8 +9189,7 @@ module.exports = meta => {
 }
 
 .DynamicBackgrounds-categoryStack:hover .DynamicBackgrounds-stackCard {
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45),
-              0 0 16px 0 color-mix(in srgb, var(--dbm-accent) 30%, transparent);
+  box-shadow: var(--dbm-glow), 0 10px 26px rgba(0, 0, 0, 0.45);
 }
 
 .DynamicBackgrounds-stackNow {
@@ -9194,14 +9198,24 @@ module.exports = meta => {
   z-index: 2;
   box-sizing: border-box;
   border-radius: inherit;
-  outline: 2px solid var(--dbm-accent);
-  outline-offset: 2px;
-  box-shadow: 0 0 14px 1px color-mix(in srgb, var(--dbm-accent) 35%, transparent);
+  box-shadow: var(--dbm-glow);
   pointer-events: none;
   animation: DynamicBackgrounds-stackNowIn var(--dbm-dur) var(--dbm-ease-out) 320ms backwards;
 }
 @keyframes DynamicBackgrounds-stackNowIn {
   from { opacity: 0; transform: scale(1.05); }
+}
+.DynamicBackgrounds-stackNow::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 3px;
+  box-sizing: border-box;
+  border-radius: inherit;
+  background: var(--dbm-rim);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
 }
 
 .DynamicBackgrounds-categoryStack[data-hover="jelly"]:is(:hover, .is-fresh) > .DynamicBackgrounds-stackFan {
@@ -9231,7 +9245,7 @@ module.exports = meta => {
 }
 
 .DynamicBackgrounds-categoryStack:focus {
-  outline: 2px solid var(--focus-primary, rgba(0,170,255,0.9));
+  outline: 2px solid var(--dbm-text);
   outline-offset: 2px;
 }
 
@@ -9295,7 +9309,6 @@ module.exports = meta => {
   box-shadow: -4px -4px 20px 1px rgba(60, 244, 255, 0.75), 4px 4px 20px 1px rgba(255, 63, 210, 0.75), 0 14px 28px rgba(0, 0, 0, 0.55);
 }
 
-/* Ringe mit Schatten statt Filter: Der Filter kostete über die Hälfte der GPU-Zeit. */
 .DynamicBackgrounds-popoutWrap[data-frame] .DynamicBackgrounds-stackRing {
   display: block;
   box-shadow: var(--ring-umriss), 0 10px 26px rgba(0, 0, 0, 0.45), var(--ring-glow, 0 0 0 0 transparent);
@@ -9314,7 +9327,7 @@ module.exports = meta => {
   --ring-umriss: -2px -2px 0 #5eead4, 2px -2px 0 #ffd166, 2px 2px 0 #ff5e7e, -2px 2px 0 #7c8cff;
 }
 .DynamicBackgrounds-popoutWrap[data-frame="neon"] .DynamicBackgrounds-stackRing {
-  --ring-umriss: -2px -2px 0 #3cf4ff, 2px 2px 0 #ff3fd2, -3px -3px 8px rgba(60, 244, 255, 0.5), 3px 3px 8px rgba(255, 63, 210, 0.5);
+  --ring-umriss: -2px -2px 0 #3cf4ff, 2px 2px 0 #ff3fd2, -4px -4px 14px rgba(60, 244, 255, 0.85), 4px 4px 14px rgba(255, 63, 210, 0.85);
 }
 
 .DynamicBackgrounds-popoutWrap[data-shine="glitter"] .DynamicBackgrounds-imageWrapper:hover::after,
@@ -9407,7 +9420,7 @@ module.exports = meta => {
   width: 100%;
   height: 100%;
   box-sizing: border-box;
-  border: 2px dashed rgba(255, 255, 255, 0.2);
+  border: 2px dashed var(--dbm-edge);
   border-radius: var(--dbm-radius-md);
   transition: border-color var(--dbm-dur-fast) ease, background-color var(--dbm-dur-fast) ease;
 }
@@ -9419,6 +9432,7 @@ module.exports = meta => {
 .DynamicBackgrounds-addTile .DynamicBackgrounds-addFace.stack,
 .DynamicBackgrounds-categoryStack.is-empty .DynamicBackgrounds-addFace.stack {
   position: absolute;
+  border-radius: var(--dbm-radius-card);
   left: 50%;
   bottom: 0;
   width: 190px;
@@ -9431,8 +9445,8 @@ module.exports = meta => {
   content: '';
   position: absolute;
   inset: -2px;
-  border: 2px dashed rgba(255, 255, 255, 0.1);
-  border-radius: var(--dbm-radius-md);
+  border: 2px dashed var(--dbm-line);
+  border-radius: var(--dbm-radius-card);
   transition: border-color var(--dbm-dur-fast) ease;
   pointer-events: none;
 }
@@ -9464,8 +9478,8 @@ module.exports = meta => {
 .DynamicBackgrounds-emptyCards > span {
   position: absolute;
   inset: 6px 0 0;
-  border: 2px dashed rgba(255, 255, 255, 0.18);
-  border-radius: var(--dbm-radius-md);
+  border: 2px dashed var(--dbm-edge);
+  border-radius: var(--dbm-radius-card);
   background: color-mix(in srgb, var(--dbm-accent) 4%, transparent);
   transition: transform 520ms var(--dbm-ease-spring), border-color var(--dbm-dur-fast) ease;
 }
@@ -9491,8 +9505,8 @@ module.exports = meta => {
   gap: 6px;
   margin-top: 12px;
   padding: 8px 18px 8px 14px;
-  border: 0;
-  border-radius: var(--dbm-radius-full);
+  border: 1px solid var(--dbm-accent);
+  border-radius: var(--dbm-radius-ctl);
   background: var(--dbm-accent);
   color: var(--dbm-on-accent);
   font: inherit;
@@ -9501,7 +9515,7 @@ module.exports = meta => {
   cursor: pointer;
   transition: transform var(--dbm-dur-fast) var(--dbm-ease-spring);
 }
-.DynamicBackgrounds-emptyButton:hover { transform: translateY(-2px) scale(1.04); }
+.DynamicBackgrounds-emptyButton:hover { transform: translateY(-2px) scale(1.04); border-color: var(--dbm-text); box-shadow: var(--dbm-glow); }
 .DynamicBackgrounds-emptyButton:active { transform: scale(0.97); }
 .DynamicBackgrounds-emptyButton:focus-visible {
   outline: 2px solid var(--dbm-text);
@@ -9515,7 +9529,7 @@ module.exports = meta => {
   z-index: 40;
   display: grid;
   place-items: center;
-  border-radius: 0 0 var(--dbm-radius-lg) var(--dbm-radius-lg);
+  border-radius: 0 0 3px 32px;
   background: rgba(6, 7, 12, 0.88);
   opacity: 0;
   visibility: hidden;
@@ -9581,6 +9595,7 @@ module.exports = meta => {
   .DynamicBackgrounds-stackFan::before { transform: none; transition: opacity 120ms linear; }
   .DynamicBackgrounds-seg .DynamicBackgrounds-segThumb,
   .DynamicBackgrounds-barBtn,
+  .DynamicBackgrounds-chip,
   .DynamicBackgrounds-addTile,
   .DynamicBackgrounds-emptyCards > span,
   .DynamicBackgrounds-emptyButton,
@@ -9624,10 +9639,10 @@ module.exports = meta => {
   gap: 8px;
 }
 .DynamicBackgrounds-exportButton {
-  border: 0;
-  border-radius: var(--dbm-radius-full);
+  border: 1px solid var(--dbm-edge);
+  border-radius: var(--dbm-radius-ctl);
   padding: 7px 16px;
-  background: var(--dbm-surface-hover);
+  background: var(--dbm-surface-raised);
   color: var(--dbm-text);
   font: inherit;
   font-size: 13px;
@@ -9635,7 +9650,7 @@ module.exports = meta => {
   cursor: pointer;
   transition: transform var(--dbm-dur-fast) var(--dbm-ease-spring), background-color var(--dbm-dur-fast) ease, opacity var(--dbm-dur-fast) ease;
 }
-.DynamicBackgrounds-exportButton:hover { transform: translateY(-1px) scale(1.03); }
+.DynamicBackgrounds-exportButton:hover { transform: translateY(-1px) scale(1.03); border-color: transparent; background: linear-gradient(var(--dbm-surface-raised), var(--dbm-surface-raised)) padding-box, var(--dbm-rim) border-box; box-shadow: var(--dbm-glow); }
 .DynamicBackgrounds-exportButton:active { transform: scale(0.97); }
 .DynamicBackgrounds-exportButton:focus-visible {
   outline: 2px solid var(--dbm-text);
@@ -9643,9 +9658,12 @@ module.exports = meta => {
 }
 .DynamicBackgrounds-exportButton:disabled { opacity: 0.6; cursor: default; transform: none; }
 .DynamicBackgrounds-exportButton.primary {
+  border-color: var(--dbm-accent);
   background: var(--dbm-accent);
   color: var(--dbm-on-accent);
 }
+.DynamicBackgrounds-exportButton.primary:hover { border-color: var(--dbm-text); background: var(--dbm-accent); }
+.DynamicBackgrounds-exportButton:disabled:hover { box-shadow: none; }
 .DynamicBackgrounds-exportNote {
   margin: 8px 0 0;
   color: var(--dbm-text-muted);
@@ -9666,7 +9684,7 @@ module.exports = meta => {
 }
 .DynamicBackgrounds-exportProgressFill {
   height: 100%;
-  background: var(--dbm-accent);
+  background: var(--dbm-rim);
   transform-origin: left center;
   transition: transform 320ms var(--dbm-ease-out);
 }
@@ -9691,7 +9709,7 @@ module.exports = meta => {
   width: 100%;
   height: 100px;
   object-fit: cover;
-  border-radius: calc(var(--dbm-radius-md) - 4px);
+  border-radius: var(--dbm-radius-sm);
   margin-bottom: 8px;
 }
 .DynamicBackgrounds-exportName {
@@ -9740,9 +9758,9 @@ module.exports = meta => {
 .DynamicBackgrounds-settings-danger {
   padding: 8px 16px;
   border: 0;
-  border-radius: 4px;
-  background: var(--status-danger, #da373c);
-  color: #fff;
+  border-radius: var(--dbm-radius-ctl);
+  background: var(--dbm-danger-text);
+  color: #170712;
   font: inherit;
   cursor: pointer;
 }
@@ -9764,7 +9782,7 @@ module.exports = meta => {
 .DynamicBackgrounds-filterChip {
   padding: 5px 12px;
   border: 1px solid var(--dbm-line);
-  border-radius: var(--dbm-radius-full);
+  border-radius: var(--dbm-radius-ctl);
   background: var(--dbm-surface-raised);
   color: var(--dbm-text-muted);
   font: inherit;
@@ -9775,13 +9793,15 @@ module.exports = meta => {
 }
 a.DynamicBackgrounds-filterChip { text-decoration: none; }
 .DynamicBackgrounds-filterChip:hover {
-  background: var(--dbm-surface-hover);
+  border-color: transparent;
+  background: linear-gradient(var(--dbm-surface-hover), var(--dbm-surface-hover)) padding-box, var(--dbm-rim) border-box;
   color: var(--dbm-text);
 }
 .DynamicBackgrounds-filterChip.active {
-  background: var(--dbm-accent);
   border-color: transparent;
-  color: var(--dbm-on-accent);
+  background: linear-gradient(var(--dbm-surface-raised), var(--dbm-surface-raised)) padding-box, var(--dbm-rim) border-box;
+  color: var(--dbm-text);
+  box-shadow: var(--dbm-glow);
 }
 .DynamicBackgrounds-filterChip:focus-visible {
   outline: 2px solid var(--dbm-accent);
@@ -9847,6 +9867,7 @@ a.DynamicBackgrounds-filterChip { text-decoration: none; }
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
+.DynamicBackgrounds-trophyCard:not([data-tier]) .DynamicBackgrounds-trophyTier { color: var(--dbm-text-muted); }
 .DynamicBackgrounds-trophyText {
   margin: 0;
   color: var(--dbm-text-muted);
@@ -9856,13 +9877,13 @@ a.DynamicBackgrounds-filterChip { text-decoration: none; }
 .DynamicBackgrounds-trophyBar {
   height: 6px;
   overflow: hidden;
-  border-radius: 3px;
-  background: var(--dbm-surface-hover);
+  border-radius: 1px 5px;
+  background: var(--dbm-field);
 }
 .DynamicBackgrounds-trophyFill {
   height: 100%;
-  border-radius: 3px;
-  background: var(--dbm-accent);
+  border-radius: 1px 5px;
+  background: var(--dbm-rim);
   transform-origin: 0 50%;
 }
 .DynamicBackgrounds-trophyProgress {
@@ -9897,7 +9918,7 @@ a.DynamicBackgrounds-filterChip { text-decoration: none; }
 .DynamicBackgrounds-trophyTab {
   padding: 5px 12px;
   border: 1px solid var(--dbm-line);
-  border-radius: var(--dbm-radius-full);
+  border-radius: var(--dbm-radius-ctl);
   background: var(--dbm-surface-raised);
   color: var(--dbm-text-muted);
   font: inherit;
@@ -9906,13 +9927,15 @@ a.DynamicBackgrounds-filterChip { text-decoration: none; }
   cursor: pointer;
 }
 .DynamicBackgrounds-trophyTab:hover {
-  background: var(--dbm-surface-hover);
+  border-color: transparent;
+  background: linear-gradient(var(--dbm-surface-hover), var(--dbm-surface-hover)) padding-box, var(--dbm-rim) border-box;
   color: var(--dbm-text);
 }
 .DynamicBackgrounds-trophyTab.active {
-  background: var(--dbm-accent);
   border-color: transparent;
-  color: var(--dbm-on-accent);
+  background: linear-gradient(var(--dbm-surface-raised), var(--dbm-surface-raised)) padding-box, var(--dbm-rim) border-box;
+  color: var(--dbm-text);
+  box-shadow: var(--dbm-glow);
 }
 .DynamicBackgrounds-trophyTab:focus-visible {
   outline: 2px solid var(--dbm-accent);
@@ -9936,9 +9959,9 @@ a.DynamicBackgrounds-filterChip { text-decoration: none; }
   max-width: 280px;
   box-sizing: border-box;
   padding: 6px 10px;
-  border: 1px solid var(--dbm-line);
+  border: 1px solid var(--dbm-edge);
   border-radius: var(--dbm-radius-md);
-  background: var(--dbm-surface);
+  background: var(--dbm-field);
   color: var(--dbm-text);
   font: inherit;
   font-size: 13px;
@@ -9972,7 +9995,7 @@ a.DynamicBackgrounds-filterChip { text-decoration: none; }
   width: max-content;
   max-width: 200px;
   padding: 6px 9px;
-  border-radius: 6px;
+  border-radius: 1px 9px;
   background: #232428;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
   color: #f2f3f5;
@@ -10002,7 +10025,10 @@ a.DynamicBackgrounds-filterChip { text-decoration: none; }
   box-shadow: inset 0 0 0 1px var(--dbm-line);
   color: var(--dbm-text);
 }
-.DynamicBackgrounds-rewardItem.on { box-shadow: inset 0 0 0 2px var(--dbm-accent); }
+.DynamicBackgrounds-rewardItem.on { border: 2px solid transparent;
+  padding: 8px 10px;
+  background: linear-gradient(var(--dbm-surface), var(--dbm-surface)) padding-box, var(--dbm-rim) border-box;
+  box-shadow: var(--dbm-glow); }
 .DynamicBackgrounds-rewardItem[data-status="locked"] { opacity: 0.6; }
 .DynamicBackgrounds-rewardHead {
   display: flex;
@@ -10093,7 +10119,7 @@ a.DynamicBackgrounds-filterChip { text-decoration: none; }
 }
 .DynamicBackgrounds-sectionTitle {
   margin: 0;
-  color: var(--dbm-accent);
+  color: color-mix(in srgb, var(--dbm-accent) 40%, var(--dbm-text));
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -10117,7 +10143,7 @@ a.DynamicBackgrounds-filterChip { text-decoration: none; }
   gap: 6px;
   padding: 4px 11px;
   border: 0;
-  border-radius: var(--dbm-radius-full);
+  border-radius: var(--dbm-radius-ctl);
   background: var(--dbm-surface);
   box-shadow: inset 0 0 0 1px var(--dbm-line);
   color: var(--dbm-text-muted);
@@ -10155,7 +10181,7 @@ a.DynamicBackgrounds-filterChip { text-decoration: none; }
   height: 26px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--dbm-radius-sm);
   background: var(--dbm-surface);
   box-shadow: inset 0 0 0 1px var(--dbm-line);
   color: var(--dbm-text-muted);
@@ -10172,7 +10198,7 @@ a.DynamicBackgrounds-filterChip { text-decoration: none; }
   height: 28px;
   padding: 0 12px;
   border: 0;
-  border-radius: var(--dbm-radius-full);
+  border-radius: var(--dbm-radius-ctl);
   background: var(--dbm-surface);
   box-shadow: inset 0 0 0 1px var(--dbm-line);
   color: var(--dbm-text);
@@ -10183,9 +10209,9 @@ a.DynamicBackgrounds-filterChip { text-decoration: none; }
 }
 .DynamicBackgrounds-keyBtn { min-width: 96px; }
 .DynamicBackgrounds-keyBtn.empty { color: var(--dbm-text-muted); }
-.DynamicBackgrounds-keyBtn.recording { background: var(--dbm-accent); color: var(--dbm-on-accent); box-shadow: none; }
+.DynamicBackgrounds-keyBtn.recording { background: var(--dbm-accent); color: var(--dbm-on-accent); box-shadow: var(--dbm-glow); }
 .DynamicBackgrounds-keyBtn:hover:not(.recording),
-.DynamicBackgrounds-keyClear:hover:not(:disabled) { background: var(--dbm-surface-hover); }
+.DynamicBackgrounds-keyClear:hover:not(:disabled) { background: var(--dbm-surface-hover); box-shadow: var(--dbm-glow); }
 .DynamicBackgrounds-keyClear:disabled { opacity: 0.3; cursor: default; }
 .DynamicBackgrounds-keyBtn:focus-visible,
 .DynamicBackgrounds-keyClear:focus-visible { outline: 2px solid var(--dbm-accent); outline-offset: 2px; }
@@ -10196,27 +10222,28 @@ a.DynamicBackgrounds-filterChip { text-decoration: none; }
   width: 44px;
   height: 26px;
   padding: 0;
-  border: 0;
-  border-radius: var(--dbm-radius-full);
-  background: var(--dbm-surface-hover);
-  box-shadow: inset 0 0 0 1px var(--dbm-line);
+  box-sizing: border-box;
+  border: 1px solid var(--dbm-edge);
+  border-radius: 2px 11px;
+  background: var(--dbm-field);
   cursor: pointer;
-  transition: background-color var(--dbm-dur-fast) ease;
+  transition: box-shadow var(--dbm-dur-fast) ease;
 }
-.DynamicBackgrounds-switch.on { background: var(--dbm-accent); box-shadow: none; }
+.DynamicBackgrounds-switch.on { border-color: transparent; background: linear-gradient(var(--dbm-surface-raised), var(--dbm-surface-raised)) padding-box, var(--dbm-rim) border-box; box-shadow: var(--dbm-glow); }
+.DynamicBackgrounds-switch:hover:not(:disabled) { border-color: var(--dbm-text); box-shadow: var(--dbm-glow); }
 .DynamicBackgrounds-switch:disabled { cursor: default; }
 .DynamicBackgrounds-switchKnob {
   position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  top: 4px;
+  left: 4px;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--dbm-text-muted);
+  border-radius: 1px 7px;
   transition: transform var(--dbm-dur) var(--dbm-ease-spring);
 }
-.DynamicBackgrounds-switch.on .DynamicBackgrounds-switchKnob { transform: translateX(18px); }
+.DynamicBackgrounds-switch.on .DynamicBackgrounds-switchKnob { transform: translateX(18px); border-color: var(--dbm-rose); background: var(--dbm-rose); }
 
 input.DynamicBackgrounds-range {
   -webkit-appearance: none;
@@ -10229,30 +10256,27 @@ input.DynamicBackgrounds-range {
 }
 input.DynamicBackgrounds-range::-webkit-slider-runnable-track {
   height: 6px;
-  border-radius: var(--dbm-radius-full);
-  background: linear-gradient(to right, var(--dbm-accent) var(--fill, 0%), var(--dbm-surface-hover) var(--fill, 0%));
+  border-radius: 1px 5px;
+  background: linear-gradient(to right, transparent var(--fill, 0%), var(--dbm-field) var(--fill, 0%)), var(--dbm-rim);
 }
 input.DynamicBackgrounds-range::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 18px;
-  height: 18px;
-  margin-top: -6px;
+  width: 22px;
+  height: 20px;
+  margin-top: -7px;
   border: 0;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dbm-accent) 55%, transparent), 0 2px 6px rgba(0, 0, 0, 0.5);
+  background: var(--dbm-heart) center / contain no-repeat;
   transition: transform var(--dbm-dur-fast) var(--dbm-ease-spring);
 }
-input.DynamicBackgrounds-range:hover::-webkit-slider-thumb { transform: scale(1.14); }
+input.DynamicBackgrounds-range:hover::-webkit-slider-thumb { transform: scale(1.14); filter: drop-shadow(-3px -2px 4px #5fe6f2) drop-shadow(3px 2px 4px #ff5fae); }
 input.DynamicBackgrounds-range:disabled { cursor: default; }
 input.DynamicBackgrounds-numField {
   width: 66px;
   box-sizing: border-box;
   padding: 5px 8px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--dbm-surface);
-  box-shadow: inset 0 0 0 1px var(--dbm-line);
+  border: 1px solid var(--dbm-edge);
+  border-radius: var(--dbm-radius-sm);
+  background: var(--dbm-field);
   color: var(--dbm-text);
   font: inherit;
   font-size: 13px;
@@ -10279,8 +10303,8 @@ input.DynamicBackgrounds-numField:focus-visible {
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-  padding: 6px 6px 8px;
-  border: 0;
+  padding: 4px 4px 6px;
+  border: 2px solid transparent;
   border-radius: var(--dbm-radius-md);
   background: var(--dbm-surface);
   box-shadow: inset 0 0 0 1px var(--dbm-line);
@@ -10290,9 +10314,10 @@ input.DynamicBackgrounds-numField:focus-visible {
   cursor: pointer;
   transition: transform var(--dbm-dur) var(--dbm-ease-spring), box-shadow var(--dbm-dur-fast) ease, background-color var(--dbm-dur-fast) ease;
 }
-.DynamicBackgrounds-fxTile:hover { transform: translateY(-2px); background: var(--dbm-surface-hover); }
+.DynamicBackgrounds-fxTile:hover { transform: translateY(-2px); background: linear-gradient(var(--dbm-surface-hover), var(--dbm-surface-hover)) padding-box, var(--dbm-rim) border-box; box-shadow: var(--dbm-glow); }
 .DynamicBackgrounds-fxTile.on {
-  box-shadow: inset 0 0 0 2px var(--dbm-accent), 0 8px 20px -10px var(--dbm-accent);
+  background: linear-gradient(var(--dbm-surface-raised), var(--dbm-surface-raised)) padding-box, var(--dbm-rim) border-box;
+  box-shadow: var(--dbm-glow);
 }
 .DynamicBackgrounds-fxStage {
   position: relative;
@@ -10300,13 +10325,13 @@ input.DynamicBackgrounds-numField:focus-visible {
   height: 76px;
   overflow: hidden;
   isolation: isolate;
-  border-radius: 8px;
+  border-radius: var(--dbm-radius-sm);
   background: #05060d;
 }
 .DynamicBackgrounds-fxTile[data-kind="hover"] .DynamicBackgrounds-fxStage { height: 96px; }
 .DynamicBackgrounds-fxLabel { padding: 0 4px; font-size: 12.5px; font-weight: 700; }
 .DynamicBackgrounds-fxTile.locked { opacity: 0.55; cursor: default; color: var(--dbm-text); }
-.DynamicBackgrounds-fxTile.locked:hover { transform: none; background: var(--dbm-surface); }
+.DynamicBackgrounds-fxTile.locked:hover { transform: none; background: var(--dbm-surface); box-shadow: inset 0 0 0 1px var(--dbm-line); }
 .DynamicBackgrounds-fxLocked {
   display: flex;
   align-items: center;
@@ -10325,7 +10350,7 @@ input.DynamicBackgrounds-numField:focus-visible {
   right: 11px;
   box-sizing: content-box;
   padding: 3px;
-  border-radius: 50%;
+  border-radius: 1px 8px;
   background: var(--dbm-accent);
   color: var(--dbm-on-accent);
 }
@@ -10483,8 +10508,7 @@ input.DynamicBackgrounds-numField:focus-visible {
   input.DynamicBackgrounds-range::-webkit-slider-thumb { transition: none; }
 }
 
-/* z-index als eigene Animation: In den Keyframes der Reise liefe auch transform im Hauptthread und
-   stockte. */
+/* z-index getrennt animiert, sonst ruckelt die Reise. */
 @keyframes DynamicBackgrounds-cardFront {
   from, to { z-index: 400; }
 }
@@ -10670,14 +10694,11 @@ input.DynamicBackgrounds-numField:focus-visible {
   }
 }
 
-/* Hier beschneiden: Die skalierten Dauereffekte machen sonst die App scrollbar, und der Inhalt
-   springt. */
 #app-mount .${runtime.baseLayer.bg} {
   display: block;
   isolation: isolate;
   overflow: hidden;
 }
-/* opacity statt visibility, damit ein Eingabefeld den Fokus behält. */
 [data-db-photo="kette"] > :not([data-db-photo]) {
   opacity: 0 !important;
   pointer-events: none !important;
@@ -10826,8 +10847,7 @@ input.DynamicBackgrounds-numField:focus-visible {
   clip-path: circle(80% at 50% 50%);
 }
 
-/* Transitions statt Keyframes, weil sie ihre Dauer behalten, wenn die Variable danach auf 0
-   zurückspringt. */
+/* Transitions behalten ihre Dauer, wenn die Variable auf 0 springt. */
 
 .DynamicBackgrounds-bgContainer[data-transition="heart"] .DynamicBackgrounds-bg {
   z-index: -1;
@@ -11117,7 +11137,7 @@ input.DynamicBackgrounds-numField:focus-visible {
 .DynamicBackgrounds-emberStage {
   position: relative;
   overflow: hidden;
-  border-radius: 18px;
+  border-radius: 3px 32px;
   box-shadow: 0 18px 60px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(244, 245, 250, 0.12);
 }
 .DynamicBackgrounds-emberStage.waiting { cursor: crosshair; }
@@ -11131,7 +11151,7 @@ input.DynamicBackgrounds-numField:focus-visible {
   left: 10px;
   bottom: 8px;
   padding: 2px 8px;
-  border-radius: 8px;
+  border-radius: 1px 9px;
   background: rgba(6, 7, 14, 0.7);
   color: #f4f5fa;
   font-size: 12px;
@@ -11183,8 +11203,8 @@ input.DynamicBackgrounds-numField:focus-visible {
   gap: 10px 18px;
   max-width: 94vw;
   padding: 10px 18px;
-  border-radius: 18px;
-  background: hsl(232 20% 11%);
+  border-radius: 3px 32px;
+  background: #181422;
   border: 1px solid rgba(244, 245, 250, 0.12);
 }
 .DynamicBackgrounds-emberText { font-weight: 700; }
@@ -11203,8 +11223,8 @@ input.DynamicBackgrounds-numField:focus-visible {
   flex: 1 1 360px;
   max-width: 700px;
   padding: 10px 14px;
-  border-radius: 16px;
-  background: hsl(232 20% 11%);
+  border-radius: 2px 16px;
+  background: #181422;
   border: 1px solid rgba(244, 245, 250, 0.1);
 }
 .DynamicBackgrounds-emberHead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
@@ -11246,9 +11266,9 @@ input.DynamicBackgrounds-numField:focus-visible {
 }
 .DynamicBackgrounds-emberButton {
   border: 0;
-  border-radius: 999px;
+  border-radius: 2px 14px;
   padding: 7px 16px;
-  background: hsl(232 18% 18%);
+  background: #262033;
   color: inherit;
   font: inherit;
   font-size: 13px;
@@ -11256,7 +11276,7 @@ input.DynamicBackgrounds-numField:focus-visible {
   cursor: pointer;
 }
 .DynamicBackgrounds-emberButton[hidden] { display: none; }
-.DynamicBackgrounds-emberButton:hover { background: hsl(232 18% 24%); }
+.DynamicBackgrounds-emberButton:hover { background: #342c46; box-shadow: -5px -4px 16px -5px rgba(95, 230, 242, 0.8), 5px 4px 16px -5px rgba(255, 95, 174, 0.85); }
 .DynamicBackgrounds-emberButton.primary {
   background: var(--db-accent-1, #ff4f9a);
   color: var(--db-accent-1-contrast, #020204);
@@ -11276,7 +11296,7 @@ input.DynamicBackgrounds-numField:focus-visible {
   height: 30px;
   padding: 2px;
   border: 1px solid rgba(244, 245, 250, 0.2);
-  border-radius: 999px;
+  border-radius: 2px 14px;
   background: transparent;
   cursor: pointer;
 }
@@ -11339,7 +11359,6 @@ input.DynamicBackgrounds-numField:focus-visible {
   50%      { transform: rotate(2deg) scale(1.1); }
 }
 
-/* Nur transform: hue-rotate oder mix-blend-mode bringen hier keinen Vorteil. */
 .DynamicBackgrounds-bgContainer[data-ambient="dream"]::before {
   content: '';
   position: absolute;
@@ -11359,7 +11378,6 @@ input.DynamicBackgrounds-numField:focus-visible {
 }
 /* Die Keyframes für bm-glitch erzeugt updateGlitchKeyframes(). */
 
-/* ::after ist schon vom Hintergrund-Blur belegt. */
 .DynamicBackgrounds-bgContainer[data-ambient="grain"]::before,
 .DynamicBackgrounds-bgContainer[data-ambient="scanlines"]::before {
   content: '';
@@ -11623,7 +11641,6 @@ input.DynamicBackgrounds-numField:focus-visible {
     bytes.length >= offset + signature.length &&
     [...signature].every((char, i) => bytes[offset + i] === char.charCodeAt(0));
 
-  // Steuerbytes nach WHATWG MIME Sniffing; in Text kommen sie nicht vor.
   const isBinaryByte = (byte) =>
     byte <= 0x08 || byte === 0x0b || (byte >= 0x0e && byte <= 0x1a) || (byte >= 0x1c && byte <= 0x1f);
 
@@ -11634,7 +11651,6 @@ input.DynamicBackgrounds-numField:focus-visible {
 
   const DIB_HEADER_SIZES = [12, 16, 40, 52, 56, 64, 108, 124];
 
-  // Manche Programme belegen die reservierten Felder, dann belegt die Länge des zweiten Kopfes das Format.
   const isBmp = (bytes) => bytes.length >= 14 && matches(bytes, 0, 'BM')
     && (readUint32(bytes, 6, true) === 0 || (bytes.length >= 18 && DIB_HEADER_SIZES.includes(readUint32(bytes, 14, true))));
 
@@ -11650,7 +11666,6 @@ input.DynamicBackgrounds-numField:focus-visible {
     }
     if (size > IMAGE_HEAD_BYTES) return false;
     const end = Math.min(size, bytes.length);
-    // Auf die Hauptmarke folgt die Versionsnummer, erst danach die kompatiblen Marken.
     for (let offset = start; offset + 4 <= end; offset += offset === start ? 8 : 4) {
       if (matches(bytes, offset, 'avif') || matches(bytes, offset, 'avis')) return true;
     }
@@ -11673,7 +11688,6 @@ input.DynamicBackgrounds-numField:focus-visible {
     return at < 0 ? -1 : at + end.length;
   };
 
-  // Ende eines DOCTYPE samt interner Teilmenge; '>' und ']' in Anführung oder Kommentar zählen nicht.
   const skipDoctype = (text, from) => {
     let depth = 0;
     let i = from;
@@ -11777,7 +11791,6 @@ input.DynamicBackgrounds-numField:focus-visible {
       }
       if (!erzeugt) return;
 
-      // onDone löst das Speichern aus, einen eigenen Schreibweg gibt es nicht.
       console.log('[DynamicBackgrounds] Thumbnails generated for ' + erzeugt + ' image(s).');
       onDone?.();
     } catch (e) {
@@ -11886,7 +11899,6 @@ input.DynamicBackgrounds-numField:focus-visible {
     return gegenWeiss >= gegenDunkel ? '#ffffff' : dunkel;
   }
 
-  // Farben und Cache können aus einem privaten Bild stammen.
   function verwerfeAccents() {
     accentToken++;
     accentVerwerfungen++;
@@ -11927,9 +11939,7 @@ input.DynamicBackgrounds-numField:focus-visible {
     })();
   }
 
-  // Variablen statt Elemente, das überlebt Klassennamen-Wechsel.
-  // Die eigene Oberfläche braucht deshalb feste Farben. Kein @layer, sonst gewinnt Discords
-  // Stylesheet; kein !important, damit Themes überschreiben können.
+  // Kein @layer, sonst gewinnt Discord; kein !important, sonst verlieren Themes.
   function applySurfaceTransparency() {
     DOM.removeStyle('DynamicBackgrounds-surfaces');
     DOM.addStyle('DynamicBackgrounds-surfaces', `
@@ -12245,7 +12255,6 @@ input.DynamicBackgrounds-numField:focus-visible {
       },
       fuer: h => lies()[h] || null,
       setze(h, eintrag) {
-        // Entferntes bleibt daneben liegen, die Punkte sind Handarbeit.
         alle = null;
         const e = leseGlut(eintrag), neu = { ...lies() };
         if (!e && neu[h]) Data.save(meta.slug, 'emberRemoved', { ...Data.load(meta.slug, 'emberRemoved'), [h]: neu[h] });
@@ -12664,7 +12673,6 @@ input.DynamicBackgrounds-numField:focus-visible {
       buehne.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); }, { signal });
       window.addEventListener('keydown', e => { if (e.key !== 'Escape') return; e.preventDefault(); e.stopImmediatePropagation(); schliesse(); }, { capture: true, signal });
       window.addEventListener('resize', masse, { signal });
-      // Sonst sieht der Manager darunter einen Klick daneben.
       for (const t of ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'contextmenu']) o.wurzel.addEventListener(t, e => e.stopPropagation(), { signal });
       o.optionen = {};
       o.speichere = () => ({ seite: +seite().toFixed(5), punkte: o.liste, o: o.optionen });
@@ -12802,7 +12810,6 @@ input.DynamicBackgrounds-numField:focus-visible {
     let ac = null, canvas = null, worker = null, box = null, nr = 0, unmoeglich = false;
     let bereit = null;
     let ladeNr = 0, laufKat = null, anlauf = null, folge = null;
-    // Der wirksame Wert, weil der Photo Mode die Abdunklung per CSS aufhebt.
     const abdunklung = () => (box && parseFloat(getComputedStyle(box).getPropertyValue('--dynbg-dimming'))) || 0;
     const gewaehlt = () => {
       const t = runtime.settings?.transition;
@@ -12825,7 +12832,6 @@ input.DynamicBackgrounds-numField:focus-visible {
       laufKat = null;
       box?.removeAttribute('data-rauch');
     }
-    // Nach dem Container bemessen: Discords Bildebene ist höher als das Fenster, sonst ruckt das Bild.
     let mass = '';
     function passeAn() {
       if (!worker || !box) return;
@@ -13171,7 +13177,6 @@ input.DynamicBackgrounds-numField:focus-visible {
   function setFxFlags() {
     const bgContainer = backgroundStage.container();
     if (!bgContainer) return;
-    // Vom Element gelesen, weil der gespeicherte Wert beim Ziehen eines Reglers hinterherhinkt.
     const s = bgContainer.style;
     const zahl = (name, standard) => {
       const v = parseFloat(s.getPropertyValue(name));
@@ -13399,7 +13404,6 @@ input.DynamicBackgrounds-numField:focus-visible {
       }
     };
 
-    // Die ausscheidende Ebene wird gleich neu belegt, ohne stehende Kopie risse dort ein Loch auf.
     const holdLayer = layer => {
       const copy = layer.cloneNode(false);
       const { transform, opacity } = getComputedStyle(layer);
@@ -13473,9 +13477,9 @@ input.DynamicBackgrounds-numField:focus-visible {
         attach(node);
         return () => detach(node);
       }, []);
+      // Lewdelle Theme erkennt das Plugin an dieser Klasse, ein neuer Name muss auch ins Theme.
       return jsx(
         'div',
-        // Lovelace erkennt das Plugin an dieser Klasse, ein neuer Name muss auch ins Theme.
         { ref, className: 'DynamicBackgrounds-bgContainer' },
         jsx('div', { className: 'DynamicBackgrounds-bg' }),
         jsx('div', { className: 'DynamicBackgrounds-bg' })
@@ -13650,7 +13654,6 @@ input.DynamicBackgrounds-numField:focus-visible {
         previewBackup = backgroundStage.currentSrc();
         previewBackupKat = backgroundStage.currentCategory();
         backgroundStage.holdDuration(true);
-        // pause() statt stop(), damit die Restlaufzeit erhalten bleibt.
         try { slideshowClock.pause(); } catch (err) {}
       }
       backgroundStage.show(src, kat);
@@ -13702,8 +13705,7 @@ input.DynamicBackgrounds-numField:focus-visible {
     }
   }();
 
-  // BetterDiscord wertet @updateUrl nicht aus. Discords CSP blockt fetch(), BdApi.Net.fetch geht
-  // daran vorbei.
+  // Discords CSP blockt fetch(), BdApi.Net.fetch geht daran vorbei.
 
   const UPDATE_VERZOEGERUNG = 8000;
   let updateTimer = null;
@@ -13738,8 +13740,7 @@ input.DynamicBackgrounds-numField:focus-visible {
 
       inhalt = await antwort.text();
 
-      // Eine falsche URL liefert eine HTML-Fehlerseite mit Status 200, die sonst das Plugin
-      // überschriebe.
+      // Eine falsche URL liefert eine HTML-Seite mit Status 200, die das Plugin überschriebe.
       if (inhalt.length < 200 || !versionAus(inhalt)) {
         throw new Error('Antwort sieht nicht nach einer Addon-Datei aus');
       }
@@ -13758,11 +13759,8 @@ input.DynamicBackgrounds-numField:focus-visible {
       type: 'info',
       buttons: [{
         label: 'Update',
-        // Erst schließen, dann schreiben; scheitert es, bleibt die Meldung für einen zweiten Versuch
-        // stehen.
         onClick: async (schliessen) => {
           try {
-            // Callback-Form: Das fs im Renderer hat kein promises.
             const fs = require('fs');
             const path = require('path');
             const ziel = path.join(BdApi.Plugins.folder, meta.filename);
@@ -13911,8 +13909,7 @@ input.DynamicBackgrounds-numField:focus-visible {
       }
     };
 
-    // Reihenfolge nicht ändern: erst der Merker, Patches vor dem Neuzeichnen der Leiste, Bildadressen
-    // zuletzt.
+    // Reihenfolge nicht ändern: Merker, Patches, Leiste, zuletzt die Bildadressen.
     const stop = () => {
       activeRun = null;
       pluginLaeuft = false;
