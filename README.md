@@ -219,6 +219,9 @@ no GitHub, no update prompt - the plugin carries on as normal.
 
 Nothing is downloaded or written without pressing that button.
 
+After an update, a patch notes window opens once. **Settings > Help and
+feedback** opens it again.
+
 ### Themes
 
 No theme is required. Discord paints its own surfaces opaque, which would cover

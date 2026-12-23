@@ -3,7 +3,7 @@
  * @author Lewdelle
  * @authorLink https://github.com/Lewdelle
  * @description Extends Discord themes with background images, slideshow, transitions and ambient effects.
- * @version 5.2.0
+ * @version 5.3.0
  * @source https://github.com/Lewdelle/DynamicBackgrounds/blob/main/DynamicBackgrounds.plugin.js
  * @updateUrl https://raw.githubusercontent.com/Lewdelle/DynamicBackgrounds/main/DynamicBackgrounds.plugin.js
  * @website https://github.com/Lewdelle/DynamicBackgrounds
@@ -6792,7 +6792,14 @@ module.exports = meta => {
       hint: 'Nothing is sent by the plugin itself. The GitHub form needs an account and is public, an e-mail is private.'
     }, [
       jsx(ContactRow, { key: 'bug', label: 'Report a bug', note: 'Something does not work as it should.', template: 'bug_report.yml', address: 'peaches@sluttysophie.de' }),
-      jsx(ContactRow, { key: 'idea', label: 'Ideas and feedback', note: 'Suggestions, questions and everything else.', template: 'feature_request.yml', address: 'lewdelle@sluttysophie.de' })
+      jsx(ContactRow, { key: 'idea', label: 'Ideas and feedback', note: 'Suggestions, questions and everything else.', template: 'feature_request.yml', address: 'lewdelle@sluttysophie.de' }),
+      jsx('div', { key: 'notes', className: 'DynamicBackgrounds-row' }, [
+        jsx('div', { key: 't', className: 'DynamicBackgrounds-rowText' },
+          jsx('span', { className: 'DynamicBackgrounds-rowLabel' }, 'Patch notes')),
+        jsx('button', {
+          key: 'open', type: 'button', className: 'DynamicBackgrounds-filterChip', onClick: () => showPatchNotes()
+        }, 'Show')
+      ])
     ]);
   }
 
@@ -7621,6 +7628,42 @@ module.exports = meta => {
       }
     };
   })();
+
+  const PATCH_NOTES = [
+    { version: '5.3.0', items: [
+      'New: Patch notes window, also under Settings > Help and feedback',
+    ] },
+    { version: '5.2.0', items: [
+      'New: Name of the open category in the bar',
+      'Changed: Manager in the new look, with logo',
+    ] },
+    { version: '5.1.0', items: [
+      'New: Help and feedback in the settings',
+    ] },
+  ];
+
+  let patchNotesTimer = null;
+
+  function showPatchNotes(notes = PATCH_NOTES) {
+    UI.showChangelogModal({
+      title: 'Patch notes',
+      subtitle: meta.name,
+      changes: notes.map(({ version, items }) => ({ title: version, type: 'improved', items })),
+    });
+  }
+
+  function schedulePatchNotes() {
+    clearTimeout(patchNotesTimer);
+    const seen = Data.load(meta.slug, 'patchNotesSeen');
+    if (seen === meta.version) return;
+    const usedBefore = seen || Data.load(meta.slug, 'settings') || Data.load(meta.slug, 'hatteBilder');
+    patchNotesTimer = setTimeout(() => {
+      Data.save(meta.slug, 'patchNotesSeen', meta.version);
+      if (!usedBefore) return;
+      const unseen = seen ? PATCH_NOTES.filter(n => istNeuer(n.version, seen)) : PATCH_NOTES.slice(0, 1);
+      if (unseen.length) showPatchNotes(unseen);
+    }, 3000);
+  }
 
   function planeUpdatePruefung() {
     nachFehlstart = false;
@@ -13872,6 +13915,7 @@ input.DynamicBackgrounds-numField:focus-visible {
 
       try {
         planeUpdatePruefung();
+        schedulePatchNotes();
         const stand = ladeEinstellungen();
         runtime.settings = stand.settings;
         findModules();
@@ -13915,6 +13959,7 @@ input.DynamicBackgrounds-numField:focus-visible {
       pluginLaeuft = false;
       const steps = {
         updateCheck: () => stoppeUpdatePruefung(),
+        patchNotes: () => clearTimeout(patchNotesTimer),
         resizeTimer: () => clearTimeout(anpassenTimer),
         photoMode: () => fotoModus.stoppe(),
         keys: () => tasten.stop(),

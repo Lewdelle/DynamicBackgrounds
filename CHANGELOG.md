@@ -13,6 +13,13 @@ major release.
 
 ---
 
+## 5.3.0
+
+- New: Patch notes window, opens once after an update, also under Settings >
+  Help and feedback
+
+---
+
 ## 5.2.0
 
 ### Changed
