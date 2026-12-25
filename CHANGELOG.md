@@ -13,6 +13,20 @@ major release.
 
 ---
 
+## 5.4.0
+
+### Changed
+
+- Patch notes are grouped into features, changes and fixes, each with its own
+  icon and colour.
+- The patch notes window has a dark look with a cyan to magenta border.
+
+### Fixed
+
+- The patch notes window is readable in light mode with Lewdelle Theme.
+
+---
+
 ## 5.3.0
 
 - New: Patch notes window, opens once after an update, also under Settings >

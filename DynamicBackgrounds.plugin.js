@@ -3,7 +3,7 @@
  * @author Lewdelle
  * @authorLink https://github.com/Lewdelle
  * @description Extends Discord themes with background images, slideshow, transitions and ambient effects.
- * @version 5.3.0
+ * @version 5.4.0
  * @source https://github.com/Lewdelle/DynamicBackgrounds/blob/main/DynamicBackgrounds.plugin.js
  * @updateUrl https://raw.githubusercontent.com/Lewdelle/DynamicBackgrounds/main/DynamicBackgrounds.plugin.js
  * @website https://github.com/Lewdelle/DynamicBackgrounds
@@ -7630,25 +7630,60 @@ module.exports = meta => {
   })();
 
   const PATCH_NOTES = [
+    { version: '5.4.0', items: [
+      'Changed: Patch notes are grouped into features, changes and fixes.',
+      'Changed: The patch notes window has a new, dark look.',
+      'Fixed: The patch notes window is readable in light mode with Lewdelle Theme.',
+    ] },
     { version: '5.3.0', items: [
-      'New: Patch notes window, also under Settings > Help and feedback',
+      'New: A window shows the patch notes after an update.',
+      'New: You can reopen the patch notes under Help and feedback.',
     ] },
     { version: '5.2.0', items: [
-      'New: Name of the open category in the bar',
-      'Changed: Manager in the new look, with logo',
+      'New: The category bar shows the name of the open category.',
+      'Changed: The manager has a new look with the Lewdelle logo.',
     ] },
     { version: '5.1.0', items: [
-      'New: Help and feedback in the settings',
+      'New: You can report bugs and send ideas from the settings.',
     ] },
+  ];
+
+  const NOTE_GROUPS = [
+    { prefix: 'Info: ', label: 'Infos', type: 'progress', tone: 'info',
+      icon: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 11v5M12 8h.01' },
+    { prefix: 'New: ', label: 'Features', type: 'added', tone: 'new',
+      icon: 'M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z' },
+    { prefix: 'Changed: ', label: 'Changes', type: 'improved', tone: 'changed',
+      icon: 'M20 11a8 8 0 0 0-14.6-3.5M5 3v5h5M4 13a8 8 0 0 0 14.6 3.5M19 21v-5h-5' },
+    { prefix: 'Fixed: ', label: 'Fixes', type: 'fixed', tone: 'fixed',
+      icon: 'M14.5 6a4.5 4.5 0 0 0-4.3 5.8L4 18l2 2 6.2-6.2A4.5 4.5 0 0 0 18 9.5l-3 2.5-3-1-1-3z' },
   ];
 
   let patchNotesTimer = null;
 
+  const noteIcon = d => jsx('svg', {
+    width: 16, height: 16, viewBox: '0 0 24 24', 'aria-hidden': true,
+    fill: 'none', stroke: 'currentColor', strokeWidth: 2,
+    strokeLinecap: 'round', strokeLinejoin: 'round'
+  }, jsx('path', { d }));
+
   function showPatchNotes(notes = PATCH_NOTES) {
+    const sections = ({ version, items }) => {
+      const groups = NOTE_GROUPS
+        .map(({ prefix, label, type, tone, icon }) => ({
+          title: jsx('span', { className: 'DynamicBackgrounds-noteGroup is-' + tone }, noteIcon(icon), label),
+          type,
+          items: items.filter(i => i.startsWith(prefix)).map(i => i.slice(prefix.length))
+        }))
+        .filter(s => s.items.length);
+      // BetterDiscord kennt nur Überschrift mit Liste, die Version bekommt deshalb eine leere.
+      const heading = jsx('span', { className: 'DynamicBackgrounds-noteVersion' }, `${meta.name} ${version}`);
+      return groups.length ? [{ title: heading, type: 'improved', items: [] }, ...groups] : [];
+    };
     UI.showChangelogModal({
       title: 'Patch notes',
       subtitle: meta.name,
-      changes: notes.map(({ version, items }) => ({ title: version, type: 'improved', items })),
+      changes: notes.flatMap(sections)
     });
   }
 
@@ -7935,6 +7970,46 @@ module.exports = meta => {
   color: inherit;
   font: inherit;
   cursor: pointer;
+}
+
+.bd-changelog-modal:has(.DynamicBackgrounds-noteVersion) {
+  --text-default: #f8f4fb;
+  --text-strong: #f8f4fb;
+  --text-muted: #cbc2da;
+  --interactive-text-default: #cbc2da;
+  --interactive-text-hover: #f8f4fb;
+  --scrollbar-thin-thumb: #383047;
+  --scrollbar-thin-track: transparent;
+  color-scheme: dark;
+  overflow: hidden;
+  color: #f8f4fb;
+  border: 1px solid transparent;
+  border-radius: 3px 28px;
+  background: linear-gradient(#181422, #181422) padding-box, linear-gradient(135deg, #5fe6f2, #b9a0ff 50%, #ff5fae) border-box;
+  box-shadow: -5px -4px 16px -5px rgba(95, 230, 242, 0.8), 5px 4px 16px -5px rgba(255, 95, 174, 0.85);
+}
+.bd-changelog-modal h1.bd-changelog-title:has(> .DynamicBackgrounds-noteVersion) {
+  margin-top: 30px;
+  padding-bottom: 6px;
+  border-bottom: 2px solid transparent;
+  border-image: linear-gradient(90deg, var(--glow-blue, #5fe6f2), var(--glow-pink, #ff5fae)) 1;
+}
+.bd-changelog-modal h1.bd-changelog-title.bd-changelog-first:has(> .DynamicBackgrounds-noteVersion) { margin-top: 4px; }
+.bd-changelog-modal h1.bd-changelog-title:has(> .DynamicBackgrounds-noteGroup) { margin-top: 14px; }
+.bd-changelog-modal h1.bd-changelog-title:has(> span[class^="DynamicBackgrounds-note"])::after { display: none; }
+.bd-changelog-modal h1:has(> .DynamicBackgrounds-noteVersion) + ul { display: none; }
+.bd-changelog-modal h1:has(> .DynamicBackgrounds-noteGroup) + ul { margin: 8px 0 0 24px; }
+.bd-changelog-modal .bd-modal-content h1:has(> .DynamicBackgrounds-noteGroup) + ul li { color: #cbc2da; }
+.bd-changelog-modal .bd-modal-content h1:has(> .DynamicBackgrounds-noteGroup) + ul li::before { background-color: #cbc2da; }
+.DynamicBackgrounds-noteVersion { color: #f8f4fb; font-size: 17px; text-transform: none; }
+.DynamicBackgrounds-noteGroup { display: flex; align-items: center; gap: 8px; font-size: 14px; text-transform: none; }
+.DynamicBackgrounds-noteGroup.is-info { color: #5fe6f2; }
+.DynamicBackgrounds-noteGroup.is-new { color: #ff5fae; }
+.DynamicBackgrounds-noteGroup.is-changed { color: #b9a0ff; }
+.DynamicBackgrounds-noteGroup.is-fixed { color: #7fe0a8; }
+@media (forced-colors: active) {
+  .bd-changelog-modal:has(.DynamicBackgrounds-noteVersion) { border-color: CanvasText; }
+  .bd-changelog-modal h1.bd-changelog-title:has(> .DynamicBackgrounds-noteVersion) { border-image: none; border-bottom-color: CanvasText; }
 }
 
 /* Feste Farben: Discords Hintergrundvariablen sind hier transparent. */
