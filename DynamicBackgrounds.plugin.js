@@ -3,7 +3,7 @@
  * @author Lewdelle
  * @authorLink https://github.com/Lewdelle
  * @description Extends Discord themes with background images, slideshow, transitions and ambient effects.
- * @version 5.4.0
+ * @version 5.4.1
  * @source https://github.com/Lewdelle/DynamicBackgrounds/blob/main/DynamicBackgrounds.plugin.js
  * @updateUrl https://raw.githubusercontent.com/Lewdelle/DynamicBackgrounds/main/DynamicBackgrounds.plugin.js
  * @website https://github.com/Lewdelle/DynamicBackgrounds
@@ -6791,8 +6791,8 @@ module.exports = meta => {
       id: 'help', title: 'Help and feedback', settings,
       hint: 'Nothing is sent by the plugin itself. The GitHub form needs an account and is public, an e-mail is private.'
     }, [
-      jsx(ContactRow, { key: 'bug', label: 'Report a bug', note: 'Something does not work as it should.', template: 'bug_report.yml', address: 'peaches@sluttysophie.de' }),
-      jsx(ContactRow, { key: 'idea', label: 'Ideas and feedback', note: 'Suggestions, questions and everything else.', template: 'feature_request.yml', address: 'lewdelle@sluttysophie.de' }),
+      jsx(ContactRow, { key: 'bug', label: 'Report a bug', note: 'Something does not work as it should.', template: 'bug_report.yml', address: 'peaches@lewdelle.de' }),
+      jsx(ContactRow, { key: 'idea', label: 'Ideas and feedback', note: 'Suggestions, questions and everything else.', template: 'feature_request.yml', address: 'ideas@lewdelle.de' }),
       jsx('div', { key: 'notes', className: 'DynamicBackgrounds-row' }, [
         jsx('div', { key: 't', className: 'DynamicBackgrounds-rowText' },
           jsx('span', { className: 'DynamicBackgrounds-rowLabel' }, 'Patch notes')),
@@ -7630,6 +7630,9 @@ module.exports = meta => {
   })();
 
   const PATCH_NOTES = [
+    { version: '5.4.1', items: [
+      'Fixed: Help and feedback showed outdated email addresses.',
+    ] },
     { version: '5.4.0', items: [
       'Changed: Patch notes are grouped into features, changes and fixes.',
       'Changed: The patch notes window has a new, dark look.',

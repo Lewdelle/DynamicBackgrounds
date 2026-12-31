@@ -311,10 +311,10 @@ kept.
 ## Help and feedback
 
 - **Something is broken:** [report a bug](https://github.com/Lewdelle/DynamicBackgrounds/issues/new?template=bug_report.yml) or write to
-  [peaches@sluttysophie.de](mailto:peaches@sluttysophie.de).
+  [peaches@lewdelle.de](mailto:peaches@lewdelle.de).
 - **Ideas, questions and everything else:**
   [suggest an idea](https://github.com/Lewdelle/DynamicBackgrounds/issues/new?template=feature_request.yml) or write to
-  [lewdelle@sluttysophie.de](mailto:lewdelle@sluttysophie.de).
+  [ideas@lewdelle.de](mailto:ideas@lewdelle.de).
 
 The GitHub forms need an account and are public. For anything private, use
 e-mail. The same links are in the plugin under **Help and feedback**.

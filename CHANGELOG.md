@@ -13,6 +13,13 @@ major release.
 
 ---
 
+## 5.4.1
+
+### Fixed
+
+- Help and feedback showed outdated email addresses. Bug reports now go to
+  peaches@lewdelle.de, ideas and feedback to ideas@lewdelle.de.
+
 ## 5.4.0
 
 ### Changed
