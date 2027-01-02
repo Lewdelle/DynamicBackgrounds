@@ -2,14 +2,54 @@
 
 All notable changes to this project are documented here.
 
-Versioning follows [Semantic Versioning](https://semver.org):
+Version numbers are X.Y.Z, and the largest change since the last release
+decides:
 
-- **PATCH** (x.y.Z) - bug fixes only. Nothing added, nothing removed.
-- **MINOR** (x.Y.0) - new features that leave existing settings untouched.
-- **MAJOR** (X.0.0) - something is removed, or stored data has to be migrated.
+- **X** - complete rework, or you have to set something up again.
+- **Y** - something new or changed.
+- **Z** - only fixes, including typos, internal cleanup and adjustments to a
+  new version of Discord or BetterDiscord.
 
-Rule of thumb: if someone has to reconfigure anything after updating, it's a
-major release.
+Each release raises one number, and the numbers after it go back to 0.
+
+---
+
+## 5.5.0
+
+### Features
+
+- Search your images by name and category.
+- Give every image its own name. Right-click it and choose **Rename…**.
+- Set the focus point and dimming of each image under **Focus and dimming…**,
+  so the important part stays visible in any window shape.
+- **Auto-dim bright images** darkens only bright images a little more. It is off
+  until you switch it on.
+- **Full backup** saves images, categories, settings, profiles, rules, ember and
+  smoke points and achievements in one file. It can be restored into a plugin
+  that has no images yet. Private images are in the file unencrypted.
+- Profiles keep several looks and slideshows ready to switch in the manager.
+- Clock time rules start a profile, category or image at up to four times of day.
+- Server rules give a server its own profile, category or image. Assign them in
+  the manager or by right-clicking the server icon.
+- The **Why this image** line in the manager tells you what picked the current
+  background.
+- A **Support on Ko-fi** button under **Help and feedback**.
+
+### Changes
+
+- Shuffle shows every image once before one repeats, also across restarts.
+- Images are converted to WebP only when that makes them smaller.
+- Accent colours follow the larger areas of your image, and dark ones are
+  lightened so they stay visible.
+- The manager header shows the new Lewdelle logo.
+- A downloaded update is checked before it replaces the plugin.
+
+### Fixes
+
+- Animated WebP, PNG and AVIF images keep their animation when you add them.
+- ZIP import compares the image content, so it no longer skips different images
+  of the same size.
+- The image menu reopens properly after you move an image to another category.
 
 ---
 

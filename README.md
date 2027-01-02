@@ -1,25 +1,35 @@
 # DynamicBackgrounds
 
-<img src="screenshots/preview.webp" width="860" alt="Animated preview: a plain chat window gets a background image, atmospheres, transitions and achievements">
+<img src=".github/screenshots/preview.webp" width="860" alt="Animated preview: a plain chat window gets a background image, profiles, search, atmospheres, transitions and achievements">
 
 A BetterDiscord plugin that gives Discord a real background image - with a
 slideshow, transitions between images, ambient effects and atmospheres that
 keep running while you use the app, smoke and glowing embers placed into your
-images, and achievements that unlock new effects.
+images, profiles and rules that pick the background for you, and achievements
+that unlock new effects.
 
 Images are stored locally in your browser's IndexedDB and never leave your
 machine. The only network request the plugin makes on its own is a version check
 against GitHub shortly after start - see [Updates](#updates).
 
+If you like the plugin, you can support it:
+[Support on Ko-fi](https://ko-fi.com/lewdelle). The same button is in the
+plugin under **Help and feedback**.
+
 ---
 
 ## Screenshots
 
-<img src="screenshots/discord.png" width="860" alt="Discord with a background image">
+<img src=".github/screenshots/discord.png" width="860" alt="Discord with a background image">
 
-The background manager with its category stacks:
+The background manager with its category stacks, the chosen profile at the top,
+and at the bottom the reason why this image is showing:
 
-<img src="screenshots/manager.png" width="860" alt="The background manager">
+<img src=".github/screenshots/manager.png" width="860" alt="The background manager">
+
+Search finds images by name and category:
+
+<img src=".github/screenshots/search.png" width="860" alt="The background manager showing three search results for the word night">
 
 > The animation is an illustration of the plugin. The window around the manager
 > is a mock-up with made-up names and messages, shown together with
@@ -39,16 +49,20 @@ The background manager with its category stacks:
 - Add any image in Discord straight to your library by right-clicking it -
   switchable under **Context menu entry** in the plugin settings
 - Organise images into categories
+- Search by image name and category, and rename images
 - Mark images as favourites
 - Export your whole library as a ZIP, sorted into folders by category, and import such a ZIP again
 - Automatic backup outside Discord's storage, with up to three states you can
   restore from the manager menu
-- Automatic conversion to WebP to keep storage small
+- A full backup in one file, see [Full backup](#full-backup)
+- Conversion to WebP when that makes an image smaller. Animated images are
+  kept as they are
 
 **Slideshow**
 
 - Automatic image changes at a configurable interval
-- Shuffle or sequential order
+- Shuffle or sequential order. Shuffle shows every image once before one
+  repeats, also across restarts
 - Restrict the slideshow to favourites, to specific categories, or both
 - Pause and resume without losing your place
 - Skip to the next image manually
@@ -106,6 +120,39 @@ Fireflies, Hearts, Shooting stars and Rain on glass.
 Dimming, blur, grayscale, saturation, contrast, horizontal/vertical position
 and parallax, which lets the image follow the mouse a little. Every slider has
 a reset button that appears once you change it.
+
+**Auto-dim bright images** darkens bright images a little more than your
+dimming setting. It is off until you switch it on. Each image can also have its
+own focus point and dimming: right-click it and choose **Focus and dimming…**.
+The focus point stays visible in wide and narrow windows.
+
+**Profiles**
+
+A profile keeps the slideshow, image adjustments, transition, effects and ember
+switches together. Switch profiles at the top of the manager, or create up to
+20 of them.
+
+**Rules**
+
+The **Why this image** line in the manager says what picked the current
+background, and its **Rules** button opens the rules. Both kinds of rules are
+off until you add one:
+
+- **Clock time** starts a profile, a category or one image at up to four times
+  of day.
+- **Servers** gives a server its own profile, category or image. You can also
+  right-click a server icon.
+
+The privacy switch decides first, then a server rule, then the clock, then the
+slideshow. Rules wait while the manager is open.
+
+### Full backup
+
+**Full backup…** in the manager menu saves images, categories, settings,
+profiles, rules, ember and smoke points and achievements in one ZIP file, for
+example to move to another computer. It restores only into a plugin that has no
+images yet, and checks the whole file first. Private images are in the file
+unencrypted. The file is limited to 4 GB.
 
 **Live preview**
 
@@ -257,9 +304,10 @@ The header also holds the eye button for the privacy switch and the camera
 button for photo mode.
 
 The toolbar switches the slideshow between all images and favourites, and holds
-the category field, the add button, a menu with new category, opening a
-category directly, ZIP export and import, restoring a backup, removing all
-favourite marks and the storage size, the trophy button with your trophy level,
+the category field, the search, the add button, a menu with new category,
+opening a category directly, ZIP export and import, the full backup, restoring
+an automatic backup,
+removing all favourite marks and the storage size, the trophy button with your trophy level,
 and the gear that opens the settings view with a Back button.
 
 Categories appear as fanned card stacks that riffle through their images on
@@ -268,7 +316,8 @@ the images inside. A dot in the accent colour behind a category name marks the
 one the current background belongs to.
 
 Right-clicking any image in Discord offers to add it to the library directly,
-as long as **Context menu entry** is enabled in the plugin settings.
+as long as **Context menu entry** is enabled in the plugin settings. The same
+setting controls the entry in the server menu.
 
 ---
 
@@ -276,8 +325,8 @@ as long as **Context menu entry** is enabled in the plugin settings.
 
 The gear next to the plugin under Settings → Plugins opens transitions, ambient
 effect, slideshow, the stack hover effect, drop area, theme variable, context
-menu entry, **Delete database** and **Help and feedback**. It looks like the settings inside the
-manager.
+menu entry, **Delete database** and **Help and feedback** with the Ko-fi button. It looks
+like the settings inside the manager.
 
 ---
 
@@ -298,9 +347,9 @@ The automatic backup lives in `DynamicBackgrounds-backup` next to the
 BetterDiscord plugins folder. It holds each image once plus up to three small
 state files, and it can be deleted at any time.
 
-Ember and smoke points and achievement progress are kept in the plugin's own
-data file in the BetterDiscord plugins folder. They are not part of the ZIP
-export.
+Ember and smoke points, achievement progress, profiles and rules are kept in the
+plugin's own data file in the BetterDiscord plugins folder. They are not part of
+the ZIP export, only of the full backup.
 
 Uninstalling the plugin does not delete your images. **Delete database** in the
 plugin settings removes them if you want a clean slate; the automatic backup is
@@ -323,9 +372,9 @@ e-mail. The same links are in the plugin under **Help and feedback**.
 
 ## Development
 
-The plugin is a single file with no build step and no external dependencies.
-Edit `DynamicBackgrounds.plugin.js` directly; BetterDiscord reloads it
-automatically when the file changes.
+The plugin is a single file with no external dependencies. Edit the numbered
+fragments in `src/`, then run `node build.js` to join them into
+`DynamicBackgrounds.plugin.js`; BetterDiscord reloads that file when it changes.
 
 ZIP export uses a small built-in writer rather than a library. Since images are
 already compressed, entries are stored without deflate - this keeps the file

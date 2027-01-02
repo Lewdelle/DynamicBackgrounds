@@ -3,7 +3,7 @@
  * @author Lewdelle
  * @authorLink https://github.com/Lewdelle
  * @description Extends Discord themes with background images, slideshow, transitions and ambient effects.
- * @version 5.4.1
+ * @version 5.5.0
  * @source https://github.com/Lewdelle/DynamicBackgrounds/blob/main/DynamicBackgrounds.plugin.js
  * @updateUrl https://raw.githubusercontent.com/Lewdelle/DynamicBackgrounds/main/DynamicBackgrounds.plugin.js
  * @website https://github.com/Lewdelle/DynamicBackgrounds
@@ -180,7 +180,7 @@ const BEREICHE = {
   playback:   [['slideshow', 'interval'], ['slideshow', 'shuffle'], ['slideshow', 'favoritesOnly'], ['slideshow', 'categoryFilters']],
   transition: [['transition', 'duration'], ['transition', 'type']],
   ambient:    [['transition', 'ambient'], ['transition', 'ambientSpeed'], ['transition', 'atmosphere'], ['transition', 'atmosphereStrength'], ['transition', 'atmosphereSpeed'], [null, 'atmospherePause']],
-  image:      [['adjustment', 'dimming'], ['adjustment', 'blur'], ['adjustment', 'grayscale'], ['adjustment', 'saturate'], ['adjustment', 'contrast'], ['adjustment', 'xPosition'], ['adjustment', 'yPosition'], ['adjustment', 'parallax']],
+  image:      [['adjustment', 'dimming'], ['adjustment', 'autoDimming'], ['adjustment', 'blur'], ['adjustment', 'grayscale'], ['adjustment', 'saturate'], ['adjustment', 'contrast'], ['adjustment', 'xPosition'], ['adjustment', 'yPosition'], ['adjustment', 'parallax']],
   ember:      [['ember', 'glow'], ['ember', 'exhale'], ['ember', 'sparks']],
   hover:      [[null, 'hoverEffect']],
   photo:      [[null, 'photoKey']],
@@ -204,6 +204,43 @@ function begrenzeAnpassung(schluessel, wert) {
   const n = typeof wert === 'string' && wert.trim() === '' ? NaN : Number(wert);
   if (!a || !Number.isFinite(n)) return null;
   return Number(Math.min(a.max, Math.max(a.min, n)).toFixed(a.nachkomma));
+}
+
+const GRUND_DUNKEL = 0.3;
+const BILD_REGLER = ['xPosition', 'yPosition', 'dimming'];
+const imBereich = (wert, max) => Number.isFinite(wert) && wert >= 0 && wert <= max;
+
+function bildWerte(bild, settings) {
+  const a = settings?.adjustment;
+  const regler = (name, standard) => a?.[name] == null ? standard : begrenzeAnpassung(name, a[name]) ?? standard;
+  const x = imBereich(bild?.fokusX, 100) ? bild.fokusX : 50 - regler('xPosition', 0);
+  const y = imBereich(bild?.fokusY, 100) ? bild.fokusY : 50 - regler('yPosition', 0);
+  const mehr = a?.autoDimming === true && imBereich(bild?.hell, 1)
+    ? 0.25 * Math.max(0, (bild.hell - 0.6) / 0.4) : 0;
+  const dunkel = imBereich(bild?.dunkel, 1) ? bild.dunkel : Math.min(1, regler('dimming', GRUND_DUNKEL) + mehr);
+  return { x, y, dunkel };
+}
+
+function ausschnitt(bildmass, flaeche, x = 50, y = 50) {
+  const bildSeite = bildmass.width / bildmass.height;
+  const seite = flaeche.width / flaeche.height;
+  if (!(bildSeite > 0) || !(seite > 0) || !Number.isFinite(bildSeite) || !Number.isFinite(seite)) {
+    return { x: 0, y: 0, width: 1, height: 1 };
+  }
+  const width = Math.min(1, seite / bildSeite);
+  const height = Math.min(1, bildSeite / seite);
+  return { x: (1 - width) * x / 100, y: (1 - height) * y / 100, width, height };
+}
+
+function punktImBild(klick, bildmass, flaeche, x, y) {
+  const teil = ausschnitt(bildmass, flaeche, x, y);
+  return { x: teil.x + klick.x * teil.width, y: teil.y + klick.y * teil.height };
+}
+
+function setzeBildStil(element, werte) {
+  element.style.setProperty('--dynbg-layer-x', werte.x + '%');
+  element.style.setProperty('--dynbg-layer-y', werte.y + '%');
+  element.style.setProperty('--dynbg-layer-dimming', String(werte.dunkel));
 }
 
 function begrenzeZahl(wert, min, max, standard) {
@@ -248,8 +285,8 @@ const GLUT_FARBEN_ERFOLG = { rainbow: 'Rainbow', galaxy: 'Galaxy' };
 function bereinigeGlut(ember) {
   const e = { enabled: ember?.enabled !== false, glow: ember?.glow !== false, exhale: ember?.exhale !== false, sparks: ember?.sparks === true };
   for (const [k, g] of Object.entries(GLUT_GRENZEN)) e[k] = begrenzeZahl(ember?.[k], g.min, g.max, g.standard);
-  e.color = Object.hasOwn(glutFarben, ember?.color) || Object.hasOwn(GLUT_FARBEN_ERFOLG, ember?.color) ? ember.color : 'natural';
-  e.custom = /^#[0-9a-f]{6}$/i.test(ember?.custom || '') ? ember.custom : '#ff8fc0';
+  e.color = typeof ember?.color === 'string' && (Object.hasOwn(glutFarben, ember.color) || Object.hasOwn(GLUT_FARBEN_ERFOLG, ember.color)) ? ember.color : 'natural';
+  e.custom = typeof ember?.custom === 'string' && /^#[0-9a-f]{6}$/i.test(ember.custom) ? ember.custom : '#ff8fc0';
   return e;
 }
 const istStelle = p => Array.isArray(p) && p.length === 2 && p.every(z => Number.isFinite(z) && z >= -0.5 && z <= 1.5);
@@ -265,24 +302,30 @@ function leseGlutOptionen(o, nurFigur) {
 function leseGlut(eintrag) {
   if (!eintrag || !(eintrag.seite > 0.05 && eintrag.seite < 20) || !Array.isArray(eintrag.punkte)) return null;
   const mitO = o => Object.keys(o).length ? { o } : {};
-  const punkte = eintrag.punkte.map(p => ({
-    ...(istStelle(p?.g) ? { g: p.g, ...(istStelle(p.e) ? { e: p.e } : {}) } : {}),
-    ...(istStelle(p?.m) && istStelle(p?.w) ? { m: p.m, w: p.w } : {}),
-    ...mitO(leseGlutOptionen(p?.o, true))
-  })).filter(p => p.g || p.m).slice(0, 8);
+  const punkte = [];
+  for (const p of eintrag.punkte) {
+    const g = istStelle(p?.g), m = istStelle(p?.m) && istStelle(p?.w);
+    if (!g && !m) continue;
+    punkte.push({
+      ...(g ? { g: p.g, ...(istStelle(p.e) ? { e: p.e } : {}) } : {}),
+      ...(m ? { m: p.m, w: p.w } : {}),
+      ...mitO(leseGlutOptionen(p?.o, true))
+    });
+    if (punkte.length === 8) break;
+  }
   return punkte.length ? { seite: eintrag.seite, punkte, ...mitO(leseGlutOptionen(eintrag.o)) } : null;
 }
 function glutAufFlaeche(eintrag, seite, x = 50, y = 50, pusten = true, takt = 18, glimmen = true, frei = {}) {
-  const vx = Math.min(1, seite / eintrag.seite), vy = Math.min(1, eintrag.seite / seite);
-  const um = p => [(p[0] - (1 - vx) * x / 100) / vx, (p[1] - (1 - vy) * y / 100) / vy];
+  const teil = ausschnitt({ width: eintrag.seite, height: 1 }, { width: seite, height: 1 }, x, y);
+  const um = p => [(p[0] - teil.x) / teil.width, (p[1] - teil.y) / teil.height];
   const imTakt = p => !!p.m && !!{ ...eintrag.o, ...p.o }.sync, erster = eintrag.punkte.findIndex(imTakt);
   return eintrag.punkte.map((p, i) => {
     const o = { ...eintrag.o, ...p.o }, aus = { ab: 1.5 + (imTakt(p) ? erster : i) * (eintrag.o?.interval ?? takt) / eintrag.punkte.length };
     const g = glimmen && p.g ? um(p.g) : null, m = pusten && p.m ? um(p.m) : null;
     if (m && o.sync) aus.sync = true;
     for (const [k, f] of Object.entries(GLUT_FIGUR)) if (o[k] != null && (f.teil === 'glut' ? g : m)) aus[f.feld] = o[k] / (f.teiler ?? 100);
-    aus.groesse = (o.size ?? 100) / 100 / vy;
-    aus.glutGroesse = (o.emberSize ?? 100) / 100 / vy;
+    aus.groesse = (o.size ?? 100) / 100 / teil.height;
+    aus.glutGroesse = (o.emberSize ?? 100) / 100 / teil.height;
     if (g) {
       aus.gx = g[0]; aus.gy = 1 - g[1];
       if (frei.funken) aus.funken = true;
@@ -308,11 +351,12 @@ function rauchTon(farbe) {
 function bereinigeEffekte(settings) {
   const g = ATMOSPHERE_GRENZEN;
   const t = { ...(settings?.transition || {}) };
-  if (!Object.hasOwn(atmosphereTypes, t.atmosphere)) t.atmosphere = 'none';
+  if (typeof t.atmosphere !== 'string' || !Object.hasOwn(atmosphereTypes, t.atmosphere)) t.atmosphere = 'none';
   t.atmosphereStrength = begrenzeZahl(t.atmosphereStrength, g.strength.min, g.strength.max, g.strength.standard);
   t.atmosphereSpeed = begrenzeZahl(t.atmosphereSpeed, g.speed.min, g.speed.max, g.speed.standard);
   const a = { ...(settings?.adjustment || {}) };
   a.parallax = begrenzeZahl(a.parallax, ANPASSUNGEN.parallax.min, ANPASSUNGEN.parallax.max, 0);
+  a.autoDimming = a.autoDimming === true;
   return { ...settings, transition: t, adjustment: a, ember: bereinigeGlut(settings?.ember), atmospherePause: settings?.atmospherePause === true };
 }
 
@@ -1107,7 +1151,7 @@ function rauchLaeufer(motorBau, planen, abbrechen, melde) {
 }
 
 
-// Darf auf nichts außerhalb zugreifen, weil der Quelltext als Ganzes in einen Worker geht.
+// Der Worker bekommt nur den Motor und ausschnitt als Quelltext.
 function bildRauchMotor(canvas, { hoehe: DH = 560, gitter: GH = 144, druck: DRUCK = 22, takt: TAKT = 1 / 50 } = {}) {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false });
   if (!gl || !gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) return null;
@@ -1116,7 +1160,7 @@ function bildRauchMotor(canvas, { hoehe: DH = 560, gitter: GH = 144, druck: DRUC
     + 'float in1(vec2 p){return step(0.,p.x)*step(p.x,1.)*step(0.,p.y)*step(p.y,1.);}'
     + 'vec2 g2(vec2 p){float n=sin(dot(p,vec2(127.1,311.7)))*43758.5453,w=fract(n)*6.2832+z*(.6+fract(n*7.3)*1.2);return vec2(cos(w),sin(w));}'
     + 'float N(vec2 p){vec2 i=floor(p),r=fract(p),w=r*r*r*(r*(r*6.-15.)+10.);return mix(mix(dot(g2(i),r),dot(g2(i+vec2(1.,0.)),r-vec2(1.,0.)),w.x),mix(dot(g2(i+vec2(0.,1.)),r-vec2(0.,1.)),dot(g2(i+vec2(1.,1.)),r-vec2(1.,1.)),w.x),w.y);}'
-    + 'vec4 B(sampler2D m,vec2 p){vec2 w=vec2(p.x,1.-p.y);return vec4(texture(m,w*q.xy+q.zw*(1.-q.xy)).rgb,1.);}'
+    + 'vec4 B(sampler2D m,vec2 p){vec2 w=vec2(p.x,1.-p.y);return vec4(texture(m,w*q.xy+q.zw).rgb,1.);}'
     + 'float T(vec2 p){vec2 r=p*vec2(s,1.);float n=.5+.62*(N(r*2.3+f)+.5*N(r*5.1+f*1.7)+.28*N(r*11.+f*2.3));return p.y*.5+n*.5;}'
     + 'float M(vec2 p,float w){return smoothstep(w-.035,w+.035,T(p));}';
   const shader = (art, text) => { const x = gl.createShader(art); gl.shaderSource(x, text); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
@@ -1160,7 +1204,7 @@ function bildRauchMotor(canvas, { hoehe: DH = 560, gitter: GH = 144, druck: DRUC
   };
   const paar = (b, h, art) => { const x = { vorn: feld(b, h, art), hinten: feld(b, h, art), tausche() { [x.vorn, x.hinten] = [x.hinten, x.vorn]; } }; return x; };
   let v, c, dr, di, wi, seite = 0, dt = TAKT, zeit = 0, anteil = 1, dauer = 1, samen = 0, dunkel = 0, vorher = 0;
-  let bild = null, ausschnitt = [1, 1, 0.5, 0.5];
+  let bild = null, sichtfeld = [1, 1, 0, 0];
   const alle = () => [v?.vorn, v?.hinten, c?.vorn, c?.hinten, dr?.vorn, dr?.hinten, di, wi].filter(Boolean);
   function baue() {
     for (const f of alle()) { gl.deleteTexture(f.tex); gl.deleteFramebuffer(f.fb); }
@@ -1179,7 +1223,7 @@ function bildRauchMotor(canvas, { hoehe: DH = 560, gitter: GH = 144, druck: DRUC
     gl.bindFramebuffer(gl.FRAMEBUFFER, z.fb); gl.viewport(0, 0, z.b, z.h);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, A.tex); gl.uniform1i(prog.ort.a, 0);
     if (B) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, B.tex); gl.uniform1i(prog.ort.b, 1); }
-    gl.uniform2f(prog.ort.t, 1 / raster.b, 1 / raster.h); gl.uniform4f(prog.ort.q, ...ausschnitt);
+    gl.uniform2f(prog.ort.t, 1 / raster.b, 1 / raster.h); gl.uniform4f(prog.ort.q, ...sichtfeld);
     gl.uniform1f(prog.ort.s, seite); gl.uniform1f(prog.ort.d, w.d ?? dt); gl.uniform1f(prog.ort.k, w.k ?? 1); gl.uniform1f(prog.ort.g, w.g ?? 0); gl.uniform1f(prog.ort.f, samen); gl.uniform1f(prog.ort.z, w.z ?? 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -1209,8 +1253,8 @@ function bildRauchMotor(canvas, { hoehe: DH = 560, gitter: GH = 144, druck: DRUC
       gl.bindTexture(gl.TEXTURE_2D, bild.tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, quelle);
       bild.b = quelle.width; bild.h = quelle.height;
-      const sb = bild.b / bild.h;
-      ausschnitt = [Math.min(1, seite / sb), Math.min(1, sb / seite), x / 100, y / 100];
+      const teil = ausschnitt(quelle, { width: seite, height: 1 }, x, y);
+      sichtfeld = [teil.width, teil.height, teil.x, teil.y];
       dauer = Math.max(0.05, sekunden); dunkel = ab; anteil = 0; vorher = 0; samen = Math.random() * 50; zeit = 0;
       wische();
       zeichne();
@@ -1924,6 +1968,47 @@ function waehleNaechstes(pool, shuffle, zufall = Math.random) {
   return pool[pick < current ? pick : pick + 1];
 }
 
+function naechstesBild(pool, runde, aktuelleId, zufall = Math.random) {
+  if (!pool.length) return { bild: null, runde };
+  const gezeigt = new Set(runde);
+  const offen = pool.filter(bild => !gezeigt.has(bild.uid));
+  const kandidaten = (offen.length ? offen : pool).filter(bild => bild.id !== aktuelleId);
+  const wahl = kandidaten.length ? kandidaten : pool.filter(bild => bild.id !== aktuelleId);
+  const bild = wahl.length ? wahl[Math.floor(zufall() * wahl.length)] : pool[0];
+  if (!offen.length) {
+    for (const sichtbar of pool) gezeigt.delete(sichtbar.uid);
+  }
+  if (istBildUid(bild.uid)) gezeigt.add(bild.uid);
+  return { bild, runde: [...gezeigt] };
+}
+
+const MAX_RUNDEN = 30;
+
+function rundenSchluessel(slideshow) {
+  const kategorien = diashowKategorien(slideshow).filter(k => typeof k === 'string' && k);
+  return JSON.stringify([!!slideshow?.favoritesOnly, [...new Set(kategorien)].sort()]);
+}
+
+function gueltigerRundenschluessel(schluessel) {
+  try {
+    const teile = JSON.parse(schluessel);
+    if (!Array.isArray(teile) || teile.length !== 2) return false;
+    const [favoritesOnly, categoryFilters] = teile;
+    return Array.isArray(categoryFilters) && rundenSchluessel({ favoritesOnly, categoryFilters }) === schluessel;
+  } catch (e) {
+    return false;
+  }
+}
+
+function bereinigeAblauf(daten) {
+  const ablauf = { v: 1, runden: {} };
+  if (daten?.v !== 1) return ablauf;
+  if (istBildUid(daten.basis)) ablauf.basis = daten.basis;
+  const runden = Object.entries(daten.runden || {}).filter(([k, runde]) => Array.isArray(runde) && gueltigerRundenschluessel(k));
+  for (const [k, runde] of runden.slice(-MAX_RUNDEN)) ablauf.runden[k] = [...new Set(runde.filter(istBildUid))];
+  return ablauf;
+}
+
 function mitKategorienFilter(slideshow, kategorien) {
   return { ...slideshow, categoryFilters: kategorien, categoryFilter: kategorien.length === 1 ? kategorien[0] : null };
 }
@@ -1955,7 +2040,7 @@ const IMAGE_FORMATS = [
   { mime: 'image/bmp', label: 'BMP', extensions: ['bmp', 'dib', 'rle'] },
   { mime: 'image/gif', label: 'GIF', extensions: ['gif'] },
   { mime: 'image/jpeg', label: 'JPEG', extensions: ['jpg', 'jpeg', 'jpe', 'jif', 'jfif', 'exif', 'pjpeg', 'pjp'] },
-  { mime: 'image/png', label: 'PNG', extensions: ['png'] },
+  { mime: 'image/png', label: 'PNG', extensions: ['png', 'apng'] },
   { mime: 'image/svg+xml', label: 'SVG', extensions: ['svg'] },
   { mime: 'image/webp', label: 'WebP', extensions: ['webp'] },
   { mime: 'image/x-icon', label: 'ICO', extensions: ['ico'] },
@@ -2007,6 +2092,50 @@ function gleicheFelder(a, b) {
   return ka.every(k => a[k] === b[k]);
 }
 
+const istBildUid = uid => typeof uid === 'string' && /^[a-f0-9]{32}$/.test(uid);
+const neueBildUid = () => crypto.randomUUID().replace(/-/g, '');
+
+const BILD_SICHERUNGSFELDER = ['uid', 'titel', 'fokusX', 'fokusY', 'dunkel'];
+const BILD_TITEL_MAX = 120;
+const bildOriginalname = bild => bild.origName || bild.image?.name || bild.name || `Image ${bild.id}`;
+const bildName = bild => (typeof bild.titel === 'string' && bild.titel.trim()) || bildOriginalname(bild);
+const bildKategorie = bild => bild.category || FALLBACK_CATEGORY;
+
+function bildSuchmuster(text) {
+  const wort = text.trim();
+  return wort ? new RegExp('(' + wort.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'iu') : null;
+}
+
+function sucheBilder(bilder, muster) {
+  return muster ? bilder.filter(bild => [bildName(bild), bildOriginalname(bild), bildKategorie(bild)].some(text => muster.test(text))) : bilder;
+}
+
+function bearbeiteBildfelder(bild, aenderungen) {
+  if (Object.hasOwn(aenderungen, 'titel') && (typeof aenderungen.titel !== 'string' || aenderungen.titel.length > BILD_TITEL_MAX)) {
+    throw new Error('Invalid image name.');
+  }
+  const ergebnis = { ...bild };
+  const werte = bildZusatzfelder(aenderungen);
+  for (const feld of ['titel', 'fokusX', 'fokusY', 'dunkel']) {
+    if (!Object.hasOwn(aenderungen, feld)) continue;
+    if (Object.hasOwn(werte, feld)) ergebnis[feld] = feld === 'titel' ? werte[feld].trim() : werte[feld];
+    else if (feld === 'titel' || aenderungen[feld] === undefined) delete ergebnis[feld];
+    else throw new Error('Invalid image adjustment.');
+  }
+  return ergebnis;
+}
+
+function bildZusatzfelder(bild) {
+  const felder = {};
+  if (istBildUid(bild.uid)) felder.uid = bild.uid;
+  if (typeof bild.titel === 'string' && bild.titel.trim()) felder.titel = bild.titel.slice(0, BILD_TITEL_MAX);
+  for (const [name, max] of [['fokusX', 100], ['fokusY', 100], ['dunkel', 1]]) {
+    const wert = bild[name];
+    if (Number.isFinite(wert) && wert >= 0 && wert <= max) felder[name] = wert;
+  }
+  return felder;
+}
+
 // Gelöscht wird nur, was ausdrücklich als gelöscht gemerkt ist.
 function planeSchreiben(liste, basis, geloescht) {
   const puts = [];
@@ -2014,12 +2143,13 @@ function planeSchreiben(liste, basis, geloescht) {
     if (!item || item.id == null || geloescht.has(item.id)) continue;
     const abbild = fuerDatenbank(item);
     const alt = basis.get(item.id);
+    if (istBildUid(alt?.uid)) abbild.uid = alt.uid;
     if (!alt || !gleicheFelder(alt, abbild)) puts.push({ abbild, alt });
   }
   return { puts, loeschIds: [...geloescht] };
 }
 
-const SICHERUNGS_FELDER = ['image', 'category', 'favorite', 'order', 'origName'];
+const SICHERUNGS_FELDER = ['image', 'category', 'favorite', 'order', 'origName', 'origSize', 'origHash', ...BILD_SICHERUNGSFELDER];
 function betrifftSicherung(puts, loeschIds) {
   return loeschIds.length > 0 || puts.some(p => !p.alt || SICHERUNGS_FELDER.some(k => p.alt[k] !== p.abbild[k]));
 }
@@ -2064,12 +2194,14 @@ function planeSicherung({ neuerStand, staende, vorhandeneBilder, max }) {
   return { behalten: behalten.map(s => s.datei), loescheStaende, schreibeBilder, loescheBilder };
 }
 
-function standPasst(stand, eintraege, kategorien) {
+function standPasst(stand, eintraege, kategorien, { ohneUid = false } = {}) {
   if (!stand || !Array.isArray(stand.images) || stand.images.length !== eintraege.length) return false;
   if ([...(stand.categories || [])].sort().join('\n') !== [...kategorien].sort().join('\n')) return false;
   return eintraege.every((e, i) => {
     const s = stand.images[i];
-    return !!s && s.hash === e.hash && s.name === e.name && s.category === e.category && !!s.favorite === e.favorite && s.order === e.order;
+    return !!s && s.hash === e.hash && s.name === e.name && s.origSize === e.origSize && s.origHash === e.origHash
+      && s.category === e.category && !!s.favorite === e.favorite && s.order === e.order
+      && BILD_SICHERUNGSFELDER.every(k => (ohneUid && k === 'uid') || s[k] === e[k]);
   });
 }
 
@@ -2103,17 +2235,570 @@ const legacyTransitionMap = {
 function migrateTransition(transition) {
   const t = { ...(transition || {}) };
   if (!t.ambient) t.ambient = 'none';
-  const mapped = legacyTransitionMap[t.type];
+  const mapped = typeof t.type === 'string' && Object.hasOwn(legacyTransitionMap, t.type) ? legacyTransitionMap[t.type] : null;
   if (mapped) {
     t.type = mapped.type;
     if (mapped.ambient && t.ambient === 'none') t.ambient = mapped.ambient;
   }
   if (typeof t.ambientSpeed !== 'number' || !isFinite(t.ambientSpeed)) t.ambientSpeed = 100;
   t.ambientSpeed = Math.min(600, Math.max(10, t.ambientSpeed));
-  if (!transitionTypes[t.type]) t.type = 'fade';
-  if (!ambientTypes[t.ambient]) t.ambient = 'none';
+  if (typeof t.type !== 'string' || !Object.hasOwn(transitionTypes, t.type)) t.type = 'fade';
+  if (typeof t.ambient !== 'string' || !Object.hasOwn(ambientTypes, t.ambient)) t.ambient = 'none';
   return t;
 }
+
+const IMAGE_HEAD_BYTES = 8192;
+
+const matches = (bytes, offset, signature) =>
+  bytes.length >= offset + signature.length &&
+  [...signature].every((char, i) => bytes[offset + i] === char.charCodeAt(0));
+
+const isBinaryByte = (byte) =>
+  byte <= 0x08 || byte === 0x0b || (byte >= 0x0e && byte <= 0x1a) || (byte >= 0x1c && byte <= 0x1f);
+
+const hasBinaryByte = (bytes, start, end) => bytes.subarray(start, end).some(isBinaryByte);
+
+const readUint32 = (bytes, offset, littleEndian) =>
+  new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(offset, littleEndian);
+
+const DIB_HEADER_SIZES = [12, 16, 40, 52, 56, 64, 108, 124];
+
+const isBmp = (bytes) => bytes.length >= 14 && matches(bytes, 0, 'BM')
+  && (readUint32(bytes, 6, true) === 0 || (bytes.length >= 18 && DIB_HEADER_SIZES.includes(readUint32(bytes, 14, true))));
+
+const hatAvifMarke = (bytes, ...marken) => {
+  if (bytes.length < 16 || !matches(bytes, 4, 'ftyp')) return false;
+  let size = readUint32(bytes, 0, false);
+  let start = 8;
+  if (size === 1) {
+    size = readUint32(bytes, 8, false) * 2 ** 32 + readUint32(bytes, 12, false);
+    start = 16;
+  } else if (size === 0) {
+    size = bytes.length;
+  }
+  if (size > IMAGE_HEAD_BYTES) return false;
+  const end = Math.min(size, bytes.length);
+  for (let offset = start; offset + 4 <= end; offset += offset === start ? 8 : 4) {
+    if (marken.some(marke => matches(bytes, offset, marke))) return true;
+  }
+  return false;
+};
+
+function svgVorspann(kopf) {
+  const kodierung = kopf[0] === 0xff && kopf[1] === 0xfe ? 'utf-16le'
+    : kopf[0] === 0xfe && kopf[1] === 0xff ? 'utf-16be' : 'utf-8';
+  const decoder = new TextDecoder(kodierung);
+  const space = /\s*/y;
+  const doctype = /<!DOCTYPE\s/y;
+  const name = /(?:svg:)?svg(?=[\s[>])/y;
+  const svg = /<(?:svg:)?svg[\s/>]/y;
+  const begrenzer = /['"<>\[\]]/g;
+  let rest = '', ende = '', bereich = 'root', tiefe = 0;
+  return (bytes, fertig) => {
+    const text = rest + decoder.decode(bytes, { stream: !fertig });
+    let i = 0;
+    rest = '';
+    while (i < text.length) {
+      if (ende) {
+        const treffer = text.indexOf(ende, i);
+        if (treffer < 0) {
+          rest = text.slice(Math.max(i, text.length - ende.length + 1));
+          break;
+        }
+        i = treffer + ende.length;
+        ende = '';
+        continue;
+      }
+      if (bereich === 'doctype') {
+        begrenzer.lastIndex = i;
+        const zeichen = begrenzer.exec(text);
+        if (!zeichen) break;
+        i = zeichen.index;
+        if (!fertig && text[i] === '<' && text.length - i < 4) {
+          rest = text.slice(i);
+          break;
+        }
+      } else {
+        space.lastIndex = i;
+        space.exec(text);
+        i = space.lastIndex;
+        if (!fertig && text.length - i < 10) {
+          rest = text.slice(i);
+          break;
+        }
+      }
+      if (bereich === 'name') {
+        name.lastIndex = i;
+        if (!name.test(text)) return false;
+        bereich = 'doctype';
+        i = name.lastIndex;
+      } else if (text.startsWith('<!--', i)) {
+        i += 4;
+        ende = '-->';
+      } else if (text.startsWith('<?', i)) {
+        i += 2;
+        ende = '?>';
+      } else if (bereich === 'doctype') {
+        const zeichen = text[i++];
+        if (zeichen === '"' || zeichen === "'") ende = zeichen;
+        else if (zeichen === '[') tiefe++;
+        else if (zeichen === ']') tiefe--;
+        else if (zeichen === '>' && tiefe === 0) bereich = 'root';
+      } else {
+        doctype.lastIndex = i;
+        if (!doctype.test(text)) {
+          svg.lastIndex = i;
+          return svg.test(text);
+        }
+        i = doctype.lastIndex;
+        bereich = 'name';
+      }
+    }
+    return fertig ? false : null;
+  };
+}
+
+const detectImageType = (input) => {
+  const bytes = input.subarray(0, IMAGE_HEAD_BYTES);
+  if (matches(bytes, 0, '\x89PNG\r\n\x1a\n')) return 'image/png';
+  if (matches(bytes, 0, '\xff\xd8\xff')) return 'image/jpeg';
+  if ((matches(bytes, 0, 'GIF87a') || matches(bytes, 0, 'GIF89a')) && bytes.length >= 13 && hasBinaryByte(bytes, 6, 13)) {
+    return 'image/gif';
+  }
+  if (matches(bytes, 0, 'RIFF') && matches(bytes, 8, 'WEBPVP') && hasBinaryByte(bytes, 4, 8)) return 'image/webp';
+  if (bytes.length >= 6 && matches(bytes, 0, '\0\0\x01\0') && (bytes[4] || bytes[5])) {
+    return 'image/x-icon';
+  }
+  if (isBmp(bytes)) return 'image/bmp';
+  if (hatAvifMarke(bytes, 'avif', 'avis')) return 'image/avif';
+  if (svgVorspann(bytes)(bytes, true)) return 'image/svg+xml';
+  return '';
+};
+
+// Eigener ZIP-Schreiber, weil die BD-Richtlinien nachgeladene Bibliotheken verbieten.
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes, bisher = 0) {
+  let c = bisher ^ 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+
+function createZipBlob(entries, maxBytes = ZIP_MAX_BYTES) {
+  const encoder = new TextEncoder();
+  if (entries.length > ZIP_MAX_EINTRAEGE) throw new Error('A ZIP file without ZIP64 holds at most ' + ZIP_MAX_EINTRAEGE + ' entries');
+  const vorlagen = entries.map(({ name, data, crc }) => {
+    const nameBytes = encoder.encode(name);
+    const size = data instanceof Blob ? data.size : data.length;
+    if (nameBytes.length > 0xFFFF || size > ZIP_MAX_BYTES) throw new Error('The ZIP contains an entry that exceeds the format limits');
+    return { nameBytes, data, size, crc };
+  });
+  const centralSize = vorlagen.reduce((sum, { nameBytes }) => sum + 46 + nameBytes.length, 0);
+  const totalSize = vorlagen.reduce((sum, { size, nameBytes }) => sum + 30 + nameBytes.length + size, 22 + centralSize);
+  if (totalSize > maxBytes) throw new Error('The export is larger than the ZIP size limit');
+
+  const parts = [];
+  const central = [];
+  let offset = 0;
+
+  const now = new Date();
+  const dosTime = ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() / 2)) & 0xFFFF;
+  const dosDate = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()) & 0xFFFF;
+
+  for (const { nameBytes, data, size, crc } of vorlagen) {
+    if (data instanceof Blob && (!Number.isInteger(crc) || crc < 0 || crc > 0xFFFFFFFF)) throw new Error('A ZIP Blob requires its CRC-32');
+    const checksum = crc ?? crc32(data);
+
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true);
+    local.setUint16(4, 20, true);
+    local.setUint16(6, 0x0800, true);
+    local.setUint16(8, 0, true);
+    local.setUint16(10, dosTime, true);
+    local.setUint16(12, dosDate, true);
+    local.setUint32(14, checksum, true);
+    local.setUint32(18, size, true);
+    local.setUint32(22, size, true);
+    local.setUint16(26, nameBytes.length, true);
+    local.setUint16(28, 0, true);
+
+    parts.push(new Uint8Array(local.buffer), nameBytes, data);
+
+    const dir = new DataView(new ArrayBuffer(46));
+    dir.setUint32(0, 0x02014b50, true);
+    dir.setUint16(4, 20, true);
+    dir.setUint16(6, 20, true);
+    dir.setUint16(8, 0x0800, true);
+    dir.setUint16(10, 0, true);
+    dir.setUint16(12, dosTime, true);
+    dir.setUint16(14, dosDate, true);
+    dir.setUint32(16, checksum, true);
+    dir.setUint32(20, size, true);
+    dir.setUint32(24, size, true);
+    dir.setUint16(28, nameBytes.length, true);
+    dir.setUint32(42, offset, true);
+    central.push(new Uint8Array(dir.buffer), nameBytes);
+
+    offset += 30 + nameBytes.length + size;
+  }
+
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, entries.length, true);
+  end.setUint16(10, entries.length, true);
+  end.setUint32(12, centralSize, true);
+  end.setUint32(16, offset, true);
+
+  return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
+}
+
+const VOLL_MANIFEST = 'dynbg-backup.json';
+const VOLL_MAX_FILES = ZIP_MAX_EINTRAEGE - 1;
+const VOLL_MAX = 4095 * 1024 * 1024;
+const VOLL_KOPF_BYTES = 22 + 30 + 46 + 2 * VOLL_MANIFEST.length;
+const VOLL_MAX_DIRECTORY = 64 * 1024 * 1024;
+const VOLL_CHUNK_BYTES = 1024 * 1024;
+const VOLL_IMAGE_PFAD = /^images\/[0-9a-f]{64}\.[a-z]{3,4}$/;
+const VOLL_IMAGE_PFAD_MIN = 'images/'.length + 64 + '.png'.length;
+const VOLL_IMAGE_PFAD_MAX = 'images/'.length + 64 + '.webp'.length;
+const VOLL_DATEN_FELDER = ['settings', 'achievements', 'ember', 'emberBefore', 'emberRemoved', 'ablauf', 'profile', 'regeln'];
+const VOLL_VERSION = /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/;
+const VOLL_HASH = /^[0-9a-f]{64}$/;
+
+const vollObjekt = wert => wert !== null && typeof wert === 'object' && !Array.isArray(wert);
+const vollDateiname = (hash, type) => 'images/' + hash + '.' + endungFuer(type);
+const vollTyp = type => typeof type === 'string' && Object.hasOwn(BILD_ENDUNGEN, type);
+
+function vollJsonSicher(wert, tiefe = 0) {
+  if (wert == null || typeof wert === 'boolean' || typeof wert === 'string' || Number.isFinite(wert)) return true;
+  if (typeof wert !== 'object' || tiefe >= 24) return false;
+  if (Array.isArray(wert)) return wert.every(w => vollJsonSicher(w, tiefe + 1));
+  if (Object.getPrototypeOf(wert) !== Object.prototype && Object.getPrototypeOf(wert) !== null) return false;
+  for (const k in wert) {
+    if (!Object.hasOwn(wert, k)) continue;
+    if (k === '__proto__' || k === 'prototype' || k === 'constructor' || !vollJsonSicher(wert[k], tiefe + 1)) return false;
+  }
+  return true;
+}
+
+function vollSicherungsDaten(roh) {
+  const daten = {};
+  for (const feld of VOLL_DATEN_FELDER) {
+    const wert = Object.hasOwn(roh, feld) ? roh[feld] : null;
+    if (wert != null && (!vollObjekt(wert) || !vollJsonSicher(wert))) throw new Error('Invalid ' + feld + ' data in the backup');
+    daten[feld] = wert ?? null;
+  }
+  const settings = daten.settings;
+  for (const liste of [settings?.categories, settings?.privateCategories, settings?.slideshow?.categoryFilters]) {
+    if (liste !== undefined && (!Array.isArray(liste) || liste.some(k => typeof k !== 'string'))) throw new Error('Invalid settings category list in the backup');
+  }
+  if (daten.ablauf?.runden != null && !vollObjekt(daten.ablauf.runden)) throw new Error('Invalid ablauf rounds in the backup');
+  return daten;
+}
+
+function vollBildFelder(bild, ersatzOrder) {
+  const felder = {
+    ...bildZusatzfelder(bild),
+    category: typeof bild.category === 'string' && bild.category ? bild.category : FALLBACK_CATEGORY,
+    favorite: bild.favorite === true,
+    selected: bild.selected === true,
+    order: Number.isFinite(bild.order) ? bild.order : ersatzOrder
+  };
+  for (const k of ['width', 'height', 'origSize']) {
+    if (Number.isSafeInteger(bild[k]) && bild[k] > 0) felder[k] = bild[k];
+  }
+  if (typeof bild.origName === 'string' && bild.origName) felder.origName = bild.origName;
+  if (typeof bild.origHash === 'string' && VOLL_HASH.test(bild.origHash)) felder.origHash = bild.origHash;
+  return felder;
+}
+
+const vollGroessenfehler = (bytes, text = 'The backup exceeds the ZIP size limit') =>
+  Object.assign(new Error(text), { code: 'VOLL_SIZE', bytes });
+
+function vollMindestgroesse(images) {
+  // Gleiche Dateien werden zusammengefasst, verschiedene Dateigrößen bleiben getrennt.
+  const groessen = new Set(images.map(bild => bild.image?.size).filter(Boolean));
+  let bytes = VOLL_KOPF_BYTES;
+  for (const groesse of groessen) bytes += 30 + 46 + 2 * VOLL_IMAGE_PFAD_MIN + groesse;
+  return bytes;
+}
+
+async function vollPruefsummen(blob, meldeBytes) {
+  const hasher = require('crypto').createHash('sha256');
+  let crc = 0;
+  let type;
+  let svgLeser;
+  for (let offset = 0; offset < blob.size; offset += VOLL_CHUNK_BYTES) {
+    const bytes = new Uint8Array(await blob.slice(offset, offset + VOLL_CHUNK_BYTES).arrayBuffer());
+    if (offset === 0) {
+      type = detectImageType(bytes);
+      if (!type) svgLeser = svgVorspann(bytes);
+    }
+    if (svgLeser) {
+      const svg = svgLeser(bytes, offset + bytes.length === blob.size);
+      if (svg) type = 'image/svg+xml';
+      if (svg !== null) svgLeser = null;
+    }
+    crc = crc32(bytes, crc);
+    hasher.update(bytes);
+    meldeBytes?.(offset + bytes.length);
+  }
+  return { hash: await hasher.digest('hex'), crc, type };
+}
+
+async function baueVollsicherung(stand, { pruefe = () => {}, melde = () => {} } = {}) {
+  if (!vollObjekt(stand) || typeof stand.version !== 'string' || !VOLL_VERSION.test(stand.version) || !Array.isArray(stand.images)) {
+    throw new Error('Invalid backup data');
+  }
+  const manifest = { format: 1, version: stand.version, ...structuredClone(vollSicherungsDaten(stand)), images: [] };
+  let zipBytes = VOLL_KOPF_BYTES;
+  const belegt = new Set();
+  const bildStand = stand.images.map((bild, index) => {
+    if (!(bild?.image instanceof Blob) || !bild.image.size) throw new Error('Invalid image size in the backup');
+    const order = reihenfolgeVon(bild);
+    const felder = vollBildFelder(bild, Number.isFinite(order) ? order : index + 1);
+    if (felder.uid) {
+      if (belegt.has(felder.uid)) throw new Error('Duplicate image UID in the backup');
+      belegt.add(felder.uid);
+    }
+    const name = typeof bild.image.name === 'string' ? bild.image.name : (felder.origName ?? '');
+    return { image: bild.image, felder, name };
+  });
+  const minimum = vollMindestgroesse(bildStand);
+  if (minimum > VOLL_MAX) throw vollGroessenfehler(minimum);
+  const dateien = new Map();
+  const geleseneBilder = new WeakMap();
+  const gesamt = bildStand.reduce((summe, { image }) => summe + image.size, 0);
+  let bytes = 0;
+  const fortschritt = (bilder, gelesen) => {
+    pruefe();
+    melde({ bilder, anzahl: bildStand.length, bytes: gelesen, gesamt });
+  };
+  fortschritt(0, 0);
+  for (const { image, felder, name } of bildStand) {
+    let pruef = geleseneBilder.get(image);
+    if (!pruef) {
+      pruef = await vollPruefsummen(image, gelesen => fortschritt(manifest.images.length, bytes + gelesen));
+      geleseneBilder.set(image, pruef);
+    }
+    const { hash, crc, type } = pruef;
+    if (!vollTyp(type)) throw new Error('Unsupported image type in the backup');
+    if (!dateien.has(hash)) {
+      if (dateien.size >= VOLL_MAX_FILES - 1) throw new Error('The backup contains too many files');
+      const name = vollDateiname(hash, type);
+      zipBytes += 30 + 46 + 2 * name.length + image.size;
+      if (zipBytes > VOLL_MAX) throw vollGroessenfehler(zipBytes);
+      dateien.set(hash, { name, data: image, crc });
+    }
+    if (!felder.uid) {
+      do { felder.uid = neueBildUid(); } while (belegt.has(felder.uid));
+      belegt.add(felder.uid);
+    }
+    manifest.images.push({ ...felder, name, hash, size: image.size, type });
+    bytes += image.size;
+    fortschritt(manifest.images.length, bytes);
+  }
+  const metadata = new TextEncoder().encode(JSON.stringify(manifest));
+  if (metadata.length > VOLL_MAX_DIRECTORY) throw new Error('The backup manifest exceeds the size limit');
+  if (zipBytes + metadata.length > VOLL_MAX) throw vollGroessenfehler(zipBytes + metadata.length);
+  return createZipBlob([{ name: VOLL_MANIFEST, data: metadata }, ...dateien.values()], VOLL_MAX);
+}
+
+async function leseVollZip(datei, pruefe) {
+  if (!(datei instanceof Blob) || datei.size < 22) throw new Error('Invalid backup file size');
+  if (datei.size > VOLL_MAX) throw vollGroessenfehler(datei.size, 'Invalid backup file size');
+  const leser = async (ab, laenge) => {
+    pruefe();
+    return new DataView(await datei.slice(ab, ab + laenge).arrayBuffer());
+  };
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  const kaputt = () => new Error('Invalid backup ZIP structure');
+  const endOffset = datei.size - 22;
+  const end = await leser(endOffset, 22);
+  const anzahl = end.getUint16(10, true);
+  const dirSize = end.getUint32(12, true);
+  const dirOffset = end.getUint32(16, true);
+  if (end.getUint32(0, true) !== 0x06054b50 || end.getUint32(4, true) !== 0 || end.getUint16(20, true) !== 0 ||
+      anzahl < 1 || anzahl > VOLL_MAX_FILES || end.getUint16(8, true) !== anzahl ||
+      dirSize < anzahl * 46 || dirSize > anzahl * (46 + VOLL_IMAGE_PFAD_MAX) || dirOffset + dirSize !== endOffset) throw kaputt();
+
+  const dir = await leser(dirOffset, dirSize);
+  const dateien = new Map();
+  let dirPos = 0;
+  let dataPos = 0;
+  for (let index = 0; index < anzahl; index++) {
+    if (dirPos + 46 > dirSize || dir.getUint32(dirPos, true) !== 0x02014b50) throw kaputt();
+    const crc = dir.getUint32(dirPos + 16, true);
+    const size = dir.getUint32(dirPos + 24, true);
+    const nameLen = dir.getUint16(dirPos + 28, true);
+    const nextDirPos = dirPos + 46 + nameLen;
+    const start = dataPos + 30 + nameLen;
+    if (dir.getUint16(dirPos + 8, true) !== 0x0800 || dir.getUint16(dirPos + 10, true) !== 0 ||
+        dir.getUint32(dirPos + 20, true) !== size || dir.getUint32(dirPos + 30, true) !== 0 ||
+        dir.getUint16(dirPos + 34, true) !== 0 || dir.getUint32(dirPos + 42, true) !== dataPos ||
+        nameLen < 1 || nameLen > VOLL_IMAGE_PFAD_MAX || nextDirPos > dirSize || start + size > dirOffset) throw kaputt();
+    const name = decoder.decode(new Uint8Array(dir.buffer, dirPos + 46, nameLen));
+    if ((index === 0 ? name !== VOLL_MANIFEST : !VOLL_IMAGE_PFAD.test(name)) || dateien.has(name)) throw kaputt();
+    const local = await leser(dataPos, 30 + nameLen);
+    const localName = decoder.decode(new Uint8Array(local.buffer, 30, nameLen));
+    if (local.getUint32(0, true) !== 0x04034b50 || local.getUint16(6, true) !== 0x0800 || local.getUint16(8, true) !== 0 ||
+        local.getUint32(14, true) !== crc || local.getUint32(18, true) !== size || local.getUint32(22, true) !== size ||
+        local.getUint16(26, true) !== nameLen || local.getUint16(28, true) !== 0 || localName !== name) throw kaputt();
+    dateien.set(name, { start, size, crc });
+    dataPos = start + size;
+    dirPos = nextDirPos;
+  }
+  if (dirPos !== dirSize || dataPos !== dirOffset) throw kaputt();
+  return dateien;
+}
+
+async function pruefeVollsicherung(datei, { pruefe = () => {}, melde = () => {} } = {}) {
+  try {
+    const dateien = await leseVollZip(datei, pruefe);
+    const metadata = dateien.get(VOLL_MANIFEST);
+    if (metadata.size < 1 || metadata.size > VOLL_MAX_DIRECTORY) throw new Error('Invalid backup manifest size');
+    const bytes = new Uint8Array(await datei.slice(metadata.start, metadata.start + metadata.size).arrayBuffer());
+    if (crc32(bytes) !== metadata.crc) throw new Error('The backup manifest is damaged');
+    const manifest = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    if (!vollObjekt(manifest) || manifest.format !== 1) {
+      const error = new Error('Unsupported backup format');
+      if (Number.isInteger(manifest?.format) && manifest.format > 1) error.code = 'VOLL_NEW_FORMAT';
+      throw error;
+    }
+    if (typeof manifest.version !== 'string' || !VOLL_VERSION.test(manifest.version) || !Array.isArray(manifest.images)) throw new Error('Invalid backup manifest');
+
+    const stand = { version: manifest.version, ...vollSicherungsDaten(manifest), images: [] };
+    const uids = new Set();
+    const bilder = new Map();
+    melde({ bilder: 0, anzahl: manifest.images.length });
+    for (const [index, bild] of manifest.images.entries()) {
+      if (!vollObjekt(bild) || !istBildUid(bild.uid) || typeof bild.hash !== 'string' || !VOLL_HASH.test(bild.hash) ||
+          !vollTyp(bild.type) || !Number.isSafeInteger(bild.size) || bild.size < 1) throw new Error('Invalid image entry in the backup');
+      if (uids.has(bild.uid)) throw new Error('Duplicate image UID in the backup');
+      uids.add(bild.uid);
+      const name = vollDateiname(bild.hash, bild.type);
+      const entry = dateien.get(name);
+      if (entry?.size !== bild.size) throw new Error('A backup image is missing or has the wrong size');
+      let image = bilder.get(name);
+      if (!image) {
+        image = datei.slice(entry.start, entry.start + entry.size, bild.type);
+        const geprueft = await vollPruefsummen(image, pruefe);
+        if (geprueft.hash !== bild.hash || geprueft.crc !== entry.crc || geprueft.type !== bild.type) throw new Error('A backup image is damaged or has the wrong type');
+        bilder.set(name, image);
+      }
+      const felder = vollBildFelder(bild, index + 1);
+      if (!felder.origName && typeof bild.name === 'string' && bild.name) felder.origName = bild.name;
+      stand.images.push({ ...felder, image });
+      melde({ bilder: stand.images.length, anzahl: manifest.images.length });
+    }
+    if (bilder.size !== dateien.size - 1) throw new Error('The backup contains unexpected files');
+    if (stand.ablauf !== null) stand.ablauf = bereinigeAblauf(stand.ablauf);
+    if (stand.regeln !== null) stand.regeln = bereinigeRegeln(stand.regeln);
+    for (const feld of ['ember', 'emberBefore', 'emberRemoved']) {
+      if (stand[feld] === null) continue;
+      stand[feld] = Object.fromEntries(Object.entries(stand[feld]).flatMap(([hash, eintrag]) => {
+        const gelesen = VOLL_HASH.test(hash) ? leseGlut(eintrag) : null;
+        return gelesen ? [[hash, gelesen]] : [];
+      }));
+    }
+    pruefe();
+    return { stand, fehler: null };
+  } catch (error) {
+    pruefe();
+    return { stand: null, fehler: error instanceof SyntaxError ? 'Invalid backup manifest JSON' : error.message,
+      ...(error.code && { code: error.code }), ...(error.bytes && { bytes: error.bytes }) };
+  }
+}
+
+const ZEIT_MAX = 4;
+const SERVER_WARTE_MS = 300;
+const istServerId = id => typeof id === 'string' && /^\d{1,25}$/.test(id);
+
+function leseUhrzeit(text) {
+  const teile = /^\s*(\d{1,2})(?::?(\d{2}))?\s*$/.exec(String(text ?? ''));
+  if (!teile || Number(teile[1]) > 23 || Number(teile[2] || 0) > 59) return null;
+  return teile[1].padStart(2, '0') + ':' + (teile[2] || '00');
+}
+
+const minutenVon = ab => Number(ab.slice(0, 2)) * 60 + Number(ab.slice(3));
+
+function bereinigeZiel(ziel, standardOffen) {
+  const art = ziel?.art, ref = ziel?.ref;
+  if (art === 'kategorie' && typeof ref === 'string' && ref.trim()) {
+    return { art, ref: standardOffen && ref === LEGACY_FALLBACK_CATEGORY ? FALLBACK_CATEGORY : ref };
+  }
+  return (art === 'profil' || art === 'bild') && istBildUid(ref) ? { art, ref } : null;
+}
+
+function bereinigeRegeln(roh, standardOffen = false) {
+  const regeln = { v: 1, zeit: { an: false, liste: [] }, server: { an: false, liste: {} } };
+  if (roh?.v !== 1) return regeln;
+  const zeiten = new Set();
+  for (const regel of Array.isArray(roh.zeit?.liste) ? roh.zeit.liste : []) {
+    const ab = typeof regel?.ab === 'string' ? leseUhrzeit(regel.ab) : null;
+    const ziel = bereinigeZiel(regel?.ziel, standardOffen);
+    if (!ab || !ziel || zeiten.has(ab) || zeiten.size === ZEIT_MAX) continue;
+    zeiten.add(ab);
+    regeln.zeit.liste.push({ ab, ziel });
+  }
+  regeln.zeit.liste.sort((a, b) => minutenVon(a.ab) - minutenVon(b.ab));
+  regeln.zeit.an = roh.zeit?.an === true;
+  const server = roh.server?.liste;
+  for (const [id, roherWert] of Object.entries(server && !Array.isArray(server) ? server : {})) {
+    const ziel = bereinigeZiel(roherWert, standardOffen);
+    if (ziel && istServerId(id)) regeln.server.liste[id] = ziel;
+  }
+  regeln.server.an = roh.server?.an === true;
+  return regeln;
+}
+
+// 'ok', 'weg' (deleted or empty) or 'verborgen' (hidden by privacy).
+function zielZustand(ziel, { bilder, profile, gesperrt }) {
+  if (ziel.art === 'profil') return profile?.liste?.some(p => p.uid === ziel.ref) ? 'ok' : 'weg';
+  if (ziel.art === 'kategorie') {
+    if (gesperrt?.(ziel.ref)) return 'verborgen';
+    return bilder?.some(bild => bildKategorie(bild) === ziel.ref) ? 'ok' : 'weg';
+  }
+  const bild = bilder?.find(b => b.uid === ziel.ref);
+  if (!bild) return 'weg';
+  return gesperrt?.(bildKategorie(bild)) ? 'verborgen' : 'ok';
+}
+
+function entscheide({ jetzt, serverId, regeln, bilder, profile, gesperrt }) {
+  const nutzbar = ziel => zielZustand(ziel, { bilder, profile, gesperrt }) === 'ok';
+  const server = regeln?.server?.an && serverId ? regeln.server.liste[serverId] : null;
+  if (server && nutzbar(server)) {
+    return { schluessel: ['server', serverId, server.art, server.ref].join('|'), art: 'server', ziel: server, grund: { serverId } };
+  }
+  const liste = regeln?.zeit?.an ? regeln.zeit.liste.filter(regel => nutzbar(regel.ziel)) : [];
+  if (liste.length) {
+    const minute = jetzt.getHours() * 60 + jetzt.getMinutes();
+    let i = liste.findLastIndex(regel => minutenVon(regel.ab) <= minute);
+    if (i < 0) i = liste.length - 1;
+    const { ab, ziel } = liste[i];
+    const bis = liste.length > 1 ? liste[(i + 1) % liste.length].ab : null;
+    return { schluessel: ['zeit', ab, ziel.art, ziel.ref].join('|'), art: 'zeit', ziel, grund: { ab, bis } };
+  }
+  return { schluessel: 'normal', art: 'normal', ziel: null, grund: null };
+}
+
+const zeitpunkte = (jetzt, regeln, versatz) => (regeln?.zeit?.an ? regeln.zeit.liste : []).map(({ ab }) => {
+  const punkt = new Date(jetzt);
+  punkt.setHours(Number(ab.slice(0, 2)), Number(ab.slice(3)), 0, 0);
+  if (versatz < 0 ? punkt > jetzt : punkt <= jetzt) punkt.setDate(punkt.getDate() + versatz);
+  return punkt.getTime();
+});
+const letzteGrenze = (jetzt, regeln) => Math.max(0, ...zeitpunkte(jetzt, regeln, -1));
+const naechsteGrenze = (jetzt, regeln) => Math.min(Infinity, ...zeitpunkte(jetzt, regeln, 1));
 
 module.exports = meta => {
   'use strict';
@@ -2151,7 +2836,8 @@ module.exports = meta => {
     adjustment: {
       xPosition: 0,
       yPosition: 0,
-      dimming: 0.3,
+      dimming: GRUND_DUNKEL,
+      autoDimming: false,
       blur: 0,
       grayscale: 0,
       saturate: 100,
@@ -2182,6 +2868,7 @@ module.exports = meta => {
   }
 
   const runtime = {};
+  let vollSchreibsperre = false;
 
   function ensureObjectURL(item) {
     try {
@@ -2264,17 +2951,22 @@ module.exports = meta => {
     const hoerer = new Set();
     function setze(neu) {
       const alt = runtime.settings;
+      if (vollSchreibsperre) return alt;
       const stand = neu instanceof Function ? neu(alt) : neu;
       if (stand === alt) return alt;
       Data.save(meta.slug, 'settings', stand);
+      return uebernehme(stand);
+    }
+    function uebernehme(stand, zaehlen = true) {
+      const alt = runtime.settings;
       runtime.settings = stand;
-      erfolge.einstellung(alt, stand);
+      if (zaehlen) erfolge.einstellung(alt, stand);
       if ((alt?.categories || []).join('\n') !== (stand?.categories || []).join('\n')) sicherung.planen();
       hoerer.forEach(fn => { try { fn(stand); } catch (err) { console.error(err); } });
       return stand;
     }
     function abonniere(fn) { hoerer.add(fn); return () => hoerer.delete(fn); }
-    return { setze, abonniere };
+    return { setze, uebernehme, abonniere };
   }();
 
   function useSettings() {
@@ -2290,6 +2982,13 @@ module.exports = meta => {
 
   function setzeEinstellung(gruppe, schluessel, wert) {
     if (!erfolge.erlaubt(gruppe, schluessel, wert)) return;
+    if (vollSchreibsperre) {
+      if (!gruppe && schluessel === 'privacyHidden') {
+        runtime.settings = { ...runtime.settings, privacyHidden: wert };
+        privacy.pruefe();
+      }
+      return;
+    }
     settingsStore.setze(prev => gruppe
       ? { ...prev, [gruppe]: { ...prev[gruppe], [schluessel]: wert } }
       : { ...prev, [schluessel]: wert });
@@ -2297,7 +2996,8 @@ module.exports = meta => {
     erfolge.art(gruppe, schluessel, wert);
   }
 
-  function bereinigeExtras(settings) {
+  function bereinigeExtras(settings, nurStruktur) {
+    if (nurStruktur) return settings;
     try { return erfolge.bereinigeGeladene(settings); } catch (err) { console.error('[DynamicBackgrounds] Achievement extras could not be checked:', err); return settings; }
   }
 
@@ -2339,7 +3039,7 @@ module.exports = meta => {
     } else if (schluessel === 'overwriteCSS') {
       s.overwriteCSS ? (themeOverride.start(), themeOverride.refresh()) : themeOverride.stop();
     } else if (schluessel === 'addContextMenu') {
-      s.addContextMenu ? imageMenu.enable() : imageMenu.disable();
+      for (const menue of [imageMenu, serverMenue]) s.addContextMenu ? menue.enable() : menue.disable();
     } else if (schluessel === 'atmospherePause') {
       atmosphaere.anwenden();
     }
@@ -2349,12 +3049,14 @@ module.exports = meta => {
   function zeigeAnpassung(schluessel, wert) {
     const a = ANPASSUNGEN[schluessel];
     const box = backgroundLayer.bgContainer();
+    if (schluessel === 'autoDimming') return backgroundStage.aktualisiereBild();
     if (!a || !box) return;
     if (schluessel === 'parallax') return parallax.setze(wert);
     box.setAttribute('data-adjusting', '');
     clearTimeout(anpassenTimer);
     anpassenTimer = setTimeout(() => box.removeAttribute('data-adjusting'), 250);
     box.style.setProperty(a.variable, wert + a.einheit);
+    if (BILD_REGLER.includes(schluessel)) backgroundStage.aktualisiereBild();
     if (schluessel === 'xPosition' || schluessel === 'yPosition') glut.passeAn();
     backgroundLayer.setFxFlags();
   }
@@ -2463,6 +3165,7 @@ module.exports = meta => {
   }
 
   const wechsleBild = (id, optionen = {}) => {
+    if (vollSchreibsperre) return false;
     const images = runtime._cachedImages;
     const target = images?.find((bild) => bild.id === id);
     if (!target) return false;
@@ -2478,14 +3181,70 @@ module.exports = meta => {
     }
 
     if (!managerOpen && !target.src && target.image) setObjectURL(target, target.image);
-    backgroundLayer.setImage(ensureSlideSrc(target), category, optionen);
+    backgroundLayer.setImage(ensureSlideSrc(target), category, { ...optionen, bild: target });
     backgroundLayer.commitPreview?.();
     merkeAuswahl(id);
-    erfolge.wechsel();
+    if (!optionen.ohneZaehlen) erfolge.wechsel();
     return true;
   };
 
+  let ablauf;
+  let rundeWartet;
+
+  function ladeAblauf() {
+    rundeWartet = null;
+    ablauf = bereinigeAblauf(Data.load(meta.slug, 'ablauf'));
+  }
+
+  function speichereRunde(schluessel, runde, uid) {
+    const runden = { ...ablauf.runden };
+    delete runden[schluessel];
+    runden[schluessel] = [...new Set([...runde, uid])];
+    const aelteste = Object.keys(runden);
+    if (aelteste.length > MAX_RUNDEN) delete runden[aelteste[0]];
+    ablauf = { ...ablauf, runden };
+    try {
+      Data.save(meta.slug, 'ablauf', ablauf);
+    } catch (error) {
+      console.error('[DynamicBackgrounds] Saving the slideshow round failed:', error);
+      meldeEinmal('ablauf', 'Could not save the slideshow round.');
+    }
+  }
+
+  function wechsleDiashowBild(liste, settings = runtime.settings.slideshow) {
+    const pool = diashowBilder(liste, settings, privacy.sperre);
+    if (!pool.length) return null;
+    if (!settings.shuffle) return wechsleBild(waehleNaechstes(pool, false).id);
+    if (rundeWartet) return false;
+    if (!ablauf) ladeAblauf();
+    const schluessel = rundenSchluessel(settings);
+    const vorhandeneUids = new Set(liste.map(bild => bild.uid).filter(istBildUid));
+    const bisher = (ablauf.runden[schluessel] || []).filter(uid => vorhandeneUids.has(uid));
+    const aktuelleId = (runtime._cachedImages || liste).find(b => b.selected)?.id;
+    const { bild, runde } = naechstesBild(pool, bisher, aktuelleId);
+    const vorlaeufigeUid = bild.uid;
+    const merkeRunde = uid => speichereRunde(schluessel, runde.filter(e => vorlaeufigeUid === uid || e !== vorlaeufigeUid), uid);
+    if (!wechsleBild(bild.id)) return false;
+    const uid = speicher.gespeicherteUid(bild);
+    if (uid) {
+      merkeRunde(uid);
+      return true;
+    }
+    const token = rundeWartet = {};
+    speicher.sichereUid(bild).then(uid => {
+      if (rundeWartet === token && uid) merkeRunde(uid);
+    }).catch(error => {
+      console.error('[DynamicBackgrounds] Could not assign an image identifier:', error);
+      const { art, text } = beschreibeSpeicherfehler(error);
+      meldeEinmal(art, text);
+    }).finally(() => {
+      if (rundeWartet === token) rundeWartet = null;
+    });
+    return true;
+  }
+
   function sammlungAendern(aendere) {
+    if (vollSchreibsperre) return false;
     if (offenerManager) {
       if (!offenerManager.istGeladen()) return false;
       offenerManager.setImages(aendere);
@@ -2724,14 +3483,18 @@ module.exports = meta => {
 
     function markiere() {
       schmutzig = true;
-      if (!schreibTimer) schreibTimer = setTimeout(() => { schreibTimer = null; schreibe(); }, SCHREIBEN_MS);
+      if (!vollSchreibsperre && !schreibTimer) schreibTimer = setTimeout(() => { schreibTimer = null; schreibe(); }, SCHREIBEN_MS);
     }
     // Sofort ablichten, der Reihe nach schreiben, damit kein früherer Stand einen späteren überholt.
     function schreibe() {
       if (!stand) return kette;
       clearTimeout(schreibTimer); schreibTimer = null; schmutzig = false;
       const inhalt = JSON.parse(stabil(stand));
-      kette = kette.then(async () => Data.save(meta.slug, SCHLUESSEL, { ...inhalt, sum: await signiere(inhalt) }))
+      kette = kette.then(async () => {
+        const sum = await signiere(inhalt);
+        if (vollSchreibsperre) { schmutzig = true; return; }
+        Data.save(meta.slug, SCHLUESSEL, { ...inhalt, sum });
+      })
         .catch(err => console.error('[DynamicBackgrounds] Achievements could not be saved:', err));
       return kette;
     }
@@ -2843,6 +3606,7 @@ module.exports = meta => {
     }
 
     const sicher = (name, fn) => (...args) => {
+      if (vollSchreibsperre) return;
       try { return fn(...args); } catch (err) { console.error('[DynamicBackgrounds] Achievements (' + name + ') failed:', err); }
     };
     const wechsel = sicher('change', () => {
@@ -2946,8 +3710,8 @@ module.exports = meta => {
     const managerZu = sicher('close', () => { managerOffen = false; pflegeKonami(); });
 
     function vergiss() { for (const k of Object.keys(letzte)) delete letzte[k]; fenster.verbergen.length = fenster.typ.length = 0; fotoSeit = null; }
-    async function starte() {
-      if (stand || startet) return;
+    async function starte(nurLaden = false) {
+      if (stand || startet || vollSchreibsperre) return;
       startet = true;
       const nr = ++epoche;
       try {
@@ -2958,19 +3722,25 @@ module.exports = meta => {
           const { sum, ...inhalt } = roh;
           if (sum === await signiere(inhalt)) { neu = bereinige(inhalt); alt = !!neu && inhalt.v !== FORMAT; }
         }
-        if (nr !== epoche) return;
-        if (!runtime.settings?.achievements?.enabled) { gelesen = neu; bereit = true; nachZuruecksetzen(); geaendert(); return; }
+        if (nr !== epoche || vollSchreibsperre) return;
+        const extras = () => {
+          if (nurLaden) runtime.settings = bereinigeGeladene(runtime.settings);
+          else nachZuruecksetzen();
+        };
+        if (!runtime.settings?.achievements?.enabled) { gelesen = neu; bereit = true; extras(); geaendert(); return; }
         const verworfen = !erster && !neu;
         gelesen = null;
         stand = neu || frisch();
         letzterTakt = Date.now(); letzterWechsel = -Infinity; vergiss();
         if (verworfen) UI.showToast('Achievement progress was changed outside the plugin and has been reset.', { type: 'warning' });
-        zaehleTag(letzterTakt);
-        pruefe({ sammel: erster || alt, still: verworfen });
-        if (erster || verworfen || alt) schreibe();
+        if (!nurLaden) {
+          zaehleTag(letzterTakt);
+          pruefe({ sammel: erster || alt, still: verworfen });
+          if (erster || verworfen || alt) schreibe();
+        }
         taktTimer = setInterval(taktSicher, TAKT_MS);
         pflegeKonami();
-        bereit = true; nachZuruecksetzen(); geaendert();
+        bereit = true; extras(); geaendert();
       } finally {
         startet = false;
       }
@@ -2979,13 +3749,13 @@ module.exports = meta => {
       epoche++;
       clearInterval(taktTimer); taktTimer = null;
       clearTimeout(schreibTimer); schreibTimer = null;
-      if (stand && schmutzig) schreibe();
+      if (stand && schmutzig && !vollSchreibsperre) schreibe();
       if (stand) gelesen = stand;
       stand = null;
       pflegeKonami();
       geaendert();
     }
-    function stoppe() { beende(); gelesen = null; bereit = false; managerOffen = false; hoerer.clear(); lauscher.clear(); }
+    function stoppe() { beende(); gelesen = null; schmutzig = false; bereit = false; managerOffen = false; hoerer.clear(); lauscher.clear(); }
 
     const pruefung = sicher('check', () => { pruefe(); });
 
@@ -3016,11 +3786,11 @@ module.exports = meta => {
       return GEBAUT.has(b.id) && (offen || statusVon(b, r) === 'free');
     }
     const erlaubt = (gruppe, schluessel, wert) => { try { return pruefeWert(gruppe, schluessel, wert, false); } catch (err) { console.error(err); return false; } };
-    function bereinigeGeladene(s) {
+    function bereinigeGeladene(s, nachsichtig = true) {
       const r = { ...s };
       for (const f of FELDER) {
         const g = r[f.gruppe];
-        if (!g || typeof g !== 'object' || pruefeWert(f.gruppe, f.schluessel, g[f.schluessel], true)) continue;
+        if (!g || typeof g !== 'object' || pruefeWert(f.gruppe, f.schluessel, g[f.schluessel], nachsichtig)) continue;
         r[f.gruppe] = { ...g, [f.schluessel]: f.standard };
       }
       return r;
@@ -3037,8 +3807,24 @@ module.exports = meta => {
 
     return {
       starte, beende, stoppe, pruefe, pruefung, takt: taktSicher, wechsel, foto, sicherung, art, ereignis, hinzugefuegt, einstellung, managerAuf, managerZu, nachZuruecksetzen,
+      warteAufSchreiben() {
+        clearTimeout(schreibTimer); schreibTimer = null;
+        return kette;
+      },
+      async fuerVollsicherung() {
+        const aktuell = rohStand();
+        if (!aktuell) return Data.load(meta.slug, SCHLUESSEL);
+        const inhalt = JSON.parse(stabil(aktuell));
+        return { ...inhalt, sum: await signiere(inhalt) };
+      },
+      weiterNachVollsicherung() {
+        letzterTakt = Date.now();
+        if (stand && schmutzig) markiere();
+        else if (!bereit) return starte();
+      },
       laeuft: () => !!stand,
       schalte(an) {
+        if (vollSchreibsperre) return;
         settingsStore.setze(prev => ({ ...prev, achievements: { ...prev.achievements, enabled: !!an } }));
         if (an) return starte();
         beende();
@@ -3079,7 +3865,7 @@ module.exports = meta => {
       titel: () => titelListe(rohStand()),
       gesperrteWahl,
       zuruecksetzen() {
-        if (!stand) return;
+        if (!stand || vollSchreibsperre) return;
         stand = frisch();
         letzterTakt = Date.now(); letzterWechsel = -Infinity; vergiss();
         zaehleTag(letzterTakt);
@@ -3090,6 +3876,442 @@ module.exports = meta => {
       }
     };
   }();
+
+  const PROFIL_MAX = 20;
+  const PROFIL_NAME_MAX = 60;
+  const STANDARD_PROFIL = '00000000000000000000000000000000';
+  const profilName = wert => typeof wert === 'string'
+    ? wert.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, PROFIL_NAME_MAX).trimEnd() : '';
+
+  function profilWerte(roh, standardOffen = false) {
+    const { transition, adjustment, slideshow, ember, atmospherePause } = mergeSettings(roh);
+    const tr = migrateTransition(transition);
+    const zahl = (wert, min, max, standard) => Number.isFinite(wert) ? Math.min(max, Math.max(min, wert)) : standard;
+    const bool = (wert, standard) => typeof wert === 'boolean' ? wert : standard;
+    const kategorien = diashowKategorien(slideshow)
+      .filter(name => typeof name === 'string' && name.trim())
+      .map(name => standardOffen && name === LEGACY_FALLBACK_CATEGORY ? FALLBACK_CATEGORY : name);
+    return bereinigeEffekte({
+      slideshow: mitKategorienFilter({
+        enabled: bool(slideshow.enabled, false),
+        interval: zahl(slideshow.interval, 1000, Number.MAX_SAFE_INTEGER, defaultSettings.slideshow.interval),
+        shuffle: bool(slideshow.shuffle, true),
+        favoritesOnly: bool(slideshow.favoritesOnly, false)
+      }, [...new Set(kategorien)]),
+      transition: {
+        enabled: bool(tr.enabled, true),
+        duration: zahl(tr.duration, 0, 10000, defaultSettings.transition.duration),
+        type: tr.type,
+        ambient: tr.ambient,
+        ambientSpeed: tr.ambientSpeed,
+        atmosphere: tr.atmosphere,
+        atmosphereStrength: tr.atmosphereStrength,
+        atmosphereSpeed: tr.atmosphereSpeed
+      },
+      adjustment: {
+        ...Object.fromEntries(Object.keys(ANPASSUNGEN).map(key => [key, Number.isFinite(adjustment[key])
+          ? begrenzeAnpassung(key, adjustment[key]) : defaultSettings.adjustment[key]])),
+        autoDimming: adjustment.autoDimming
+      },
+      atmospherePause,
+      ember
+    });
+  }
+
+  function bereinigeProfilstand(roh, settings, standardOffen = false) {
+    const liste = [], uids = new Set(), namen = new Set();
+    if (roh?.v === 1 && Array.isArray(roh.liste)) for (const eintrag of roh.liste) {
+      if (!istBildUid(eintrag?.uid) || uids.has(eintrag.uid) || !vollObjekt(eintrag.werte)) continue;
+      const name = profilName(eintrag.name);
+      const key = name.toLowerCase();
+      if (!name || namen.has(key)) continue;
+      liste.push({ uid: eintrag.uid, name, werte: profilWerte(eintrag.werte, standardOffen) });
+      uids.add(eintrag.uid);
+      namen.add(key);
+      if (liste.length === PROFIL_MAX) break;
+    }
+    if (!liste.length) {
+      const werte = profilWerte(settings, standardOffen);
+      liste.push({ uid: STANDARD_PROFIL, name: 'Default', werte });
+      return {
+        profile: { v: 1, gewaehlt: STANDARD_PROFIL, liste },
+        settings: { ...settings, ...(roh == null ? {} : werte), profil: STANDARD_PROFIL }
+      };
+    }
+    const basis = liste.find(p => p.uid === roh.gewaehlt) || liste[0];
+    const aktiv = liste.find(p => p.uid === settings.profil);
+    if (aktiv) aktiv.werte = profilWerte(settings, standardOffen);
+    const aktuell = aktiv || basis;
+    return {
+      profile: { v: 1, gewaehlt: basis.uid, liste },
+      settings: { ...settings, ...aktuell.werte, profil: aktuell.uid }
+    };
+  }
+
+  const aktivesProfil = () => runtime.profile.liste.find(p => p.uid === runtime.settings.profil);
+  let profilSpeichert = false;
+
+  async function ladeProfile(standardOffen) {
+    const roh = Data.load(meta.slug, 'profile');
+    const stand = bereinigeProfilstand(roh, runtime.settings, standardOffen);
+    runtime.profile = stand.profile;
+    runtime.settings = bereinigeExtras(stand.settings, false);
+    if (runtime.settings.profil !== stand.profile.gewaehlt || (roh?.v === 1 && standardOffen)) {
+      try {
+        await wendeProfilAn(stand.profile.gewaehlt, { start: true });
+      } catch (error) {
+        console.error('[DynamicBackgrounds] Could not restore the base profile:', error);
+        UI.showToast(error.code === 'PROFIL_RELOAD' ? error.message : 'Could not save the base profile.', { type: 'error' });
+      }
+    }
+  }
+
+  function profilMitAktuellenWerten() {
+    const { profile, settings } = runtime;
+    return { ...profile, liste: profile.liste.map(p => p.uid === settings.profil ? { ...p, werte: profilWerte(settings) } : p) };
+  }
+
+  function filtereProfilKategorien(behalten) {
+    if (vollSchreibsperre) return;
+    const liste = runtime.profile.liste.map(p => {
+      const { slideshow } = p.werte;
+      const filter = diashowKategorien(slideshow).filter(behalten);
+      return { ...p, werte: { ...p.werte, slideshow: mitKategorienFilter(slideshow, filter) } };
+    });
+    const profile = { ...runtime.profile, liste };
+    Data.save(meta.slug, 'profile', profile);
+    runtime.profile = profile;
+  }
+
+  function pruefeProfilName(wert, uid) {
+    const name = profilName(wert);
+    if (!name) return 'Enter a profile name.';
+    const doppelt = runtime.profile.liste.find(p => p.uid !== uid && p.name.toLowerCase() === name.toLowerCase());
+    return doppelt ? `You already have a profile called ${doppelt.name}.` : '';
+  }
+
+  async function speichereProfilstand(profile, settings) {
+    if (vollSchreibsperre || profilSpeichert) throw new Error('Profile storage is busy.');
+    if (typeof Data.recache !== 'function') throw new Error('This BetterDiscord version cannot reload the profile configuration.');
+    profilSpeichert = true;
+    try {
+      const config = liesVollKonfig() || {};
+      if (Object.hasOwn(config, 'einspielen')) throw new Error('A full backup restore still needs recovery.');
+      // BetterDiscord saves both keys in one file. Commit the snapshot and its live owner together.
+      schreibeVollKonfig({ ...config, profile, settings });
+      try {
+        await recacheVollKonfig();
+      } catch (error) {
+        vollSchreibsperre = true;
+        throw Object.assign(new Error('The profile was saved. Restart Discord to reload it.', { cause: error }), { code: 'PROFIL_RELOAD' });
+      }
+      runtime.profile = profile;
+      settingsStore.uebernehme(settings, false);
+    } finally {
+      profilSpeichert = false;
+    }
+  }
+
+  async function wendeProfilAn(uid, { basis = false, profile = profilMitAktuellenWerten(), start = false } = {}) {
+    const ziel = profile.liste.find(p => p.uid === uid);
+    if (!ziel) return false;
+    const wechseln = runtime.settings.profil !== uid;
+    const settings = wechseln
+      ? erfolge.bereinigeGeladene({ ...runtime.settings, ...ziel.werte, profil: uid }, start)
+      : runtime.settings;
+    await speichereProfilstand(basis ? { ...profile, gewaehlt: uid } : profile, settings);
+    if (wechseln && !start && pluginLaeuft) {
+      try {
+        backgroundStage.profilAnwenden();
+        glut.erneuere(false);
+        settings.slideshow.enabled ? slideshowClock.start() : slideshowClock.stop();
+      } catch (error) {
+        console.error('[DynamicBackgrounds] The saved profile could not be applied:', error);
+        UI.showToast('The profile was saved. Restart Discord to apply it.', { type: 'error' });
+      }
+    }
+    return true;
+  }
+
+  async function neuesProfil(wert) {
+    const profile = profilMitAktuellenWerten();
+    if (profile.liste.length >= PROFIL_MAX || pruefeProfilName(wert)) throw new Error('Cannot create the profile.');
+    const uid = neueBildUid();
+    const kopie = profile.liste.find(p => p.uid === runtime.settings.profil);
+    profile.liste.push({ uid, name: profilName(wert), werte: kopie.werte });
+    await wendeProfilAn(uid, { basis: true, profile });
+  }
+
+  async function benenneProfilUm(uid, wert) {
+    if (pruefeProfilName(wert, uid)) throw new Error('Cannot rename the profile.');
+    const profile = profilMitAktuellenWerten();
+    profile.liste = profile.liste.map(p => p.uid === uid ? { ...p, name: profilName(wert) } : p);
+    await speichereProfilstand(profile, runtime.settings);
+  }
+
+  async function loescheProfil(uid) {
+    const profile = profilMitAktuellenWerten();
+    if (profile.liste.length <= 1) return false;
+    profile.liste = profile.liste.filter(p => p.uid !== uid);
+    if (profile.gewaehlt === uid) profile.gewaehlt = profile.liste[0].uid;
+    return wendeProfilAn(runtime.settings.profil === uid ? profile.gewaehlt : runtime.settings.profil, { profile });
+  }
+
+  function profilHatRegel(uid) {
+    const regeln = Data.load(meta.slug, 'regeln');
+    const passt = ziel => ziel?.art === 'profil' && ziel.ref === uid;
+    return (Array.isArray(regeln?.zeit?.liste) && regeln.zeit.liste.some(regel => passt(regel?.ziel)))
+      || (vollObjekt(regeln?.server?.liste) && Object.values(regeln.server.liste).some(passt));
+  }
+  // The only way the image changes by itself.
+  const steuerung = (() => {
+    let aktiv = false, lauf = 0, kette = Promise.resolve();
+    let regeln = null, angewandt = null, grenze = null, geklickt = false;
+    let takter = null, wecker = null;
+    let store = null, serverId = null, entschieden = null, serverWarten = null;
+    const hoerer = new Set();
+
+    const benachrichtige = () => hoerer.forEach(fn => { try { fn(); } catch (error) { console.error(error); } });
+    const abonniere = fn => { hoerer.add(fn); return () => hoerer.delete(fn); };
+    const lies = (standardOffen) => bereinigeRegeln(Data.load(meta.slug, 'regeln'), standardOffen);
+    const aktuelleRegeln = () => regeln ||= lies(false);
+    const bilderJetzt = () => runtime._cachedImages || [];
+    const kontext = (bilder = bilderJetzt()) => ({
+      jetzt: new Date(), serverId, regeln: aktuelleRegeln(), bilder, profile: runtime.profile, gesperrt: privacy.sperre
+    });
+    const schluesselAngewandt = () => angewandt?.schluessel ?? 'normal';
+
+    const offenerServer = () => {
+      try {
+        const id = store?.getGuildId();
+        return istServerId(id) ? id : null;
+      } catch (error) {
+        console.error('[DynamicBackgrounds] Reading the open server failed:', error);
+        return null;
+      }
+    };
+
+    function beiServer() {
+      clearTimeout(serverWarten);
+      serverWarten = null;
+      if (offenerServer() === serverId) return;
+      serverWarten = setTimeout(() => {
+        serverId = offenerServer();
+        melde('server');
+      }, SERVER_WARTE_MS);
+    }
+
+    function verbindeServer() {
+      if (store || !aktiv) return store;
+      try {
+        const gefunden = Webpack.getStore?.('SelectedGuildStore');
+        if (typeof gefunden?.getGuildId !== 'function' || typeof gefunden.addChangeListener !== 'function') return null;
+        gefunden.addChangeListener(beiServer);
+        store = gefunden;
+        beiServer();
+      } catch (error) {
+        console.error('[DynamicBackgrounds] Watching the open server failed:', error);
+      }
+      return store;
+    }
+
+    // The category is cut out first: favorites elsewhere must not empty it.
+    const kategoriePool = (liste, name) => [liste.filter(b => bildKategorie(b) === name), {
+      favoritesOnly: !!runtime.settings.slideshow.favoritesOnly, categoryFilters: [name], shuffle: !!runtime.settings.slideshow.shuffle
+    }];
+
+    function zeige(uid) {
+      const bild = bilderJetzt().find(b => b.uid === uid);
+      if (!bild || (bild.selected && backgroundLayer.zeigtBild())) return false;
+      return wechsleBild(bild.id, { ohneZaehlen: true });
+    }
+
+    function zeigeKategorie(name) {
+      const gewaehlt = bilderJetzt().find(b => b.selected);
+      if (gewaehlt && bildKategorie(gewaehlt) === name) return;
+      const [liste, filter] = kategoriePool(bilderJetzt(), name);
+      const bild = waehleNaechstes(diashowBilder(liste, filter, privacy.sperre), filter.shuffle);
+      if (bild) wechsleBild(bild.id, { ohneZaehlen: true });
+    }
+
+    const basisUid = () => { if (!ablauf) ladeAblauf(); return ablauf.basis || null; };
+
+    function setzeBasis(uid) {
+      if (basisUid() === uid) return;
+      const { basis, ...rest } = ablauf;
+      ablauf = uid ? { ...rest, basis: uid } : rest;
+      Data.save(meta.slug, 'ablauf', ablauf);
+    }
+
+    // Saved before the first change, so a crash during the rule still finds the way back.
+    async function sichereBasis() {
+      if (basisUid()) return;
+      const bild = bilderJetzt().find(b => b.selected);
+      if (!bild) return;
+      const uid = speicher.gespeicherteUid(bild) || await speicher.sichereUid(bild);
+      if (uid) setzeBasis(uid);
+    }
+
+    async function wende(neu, mein) {
+      const profil = async uid => {
+        if (mein === lauf && runtime.settings.profil !== uid) await wendeProfilAn(uid);
+      };
+      if (neu.art === 'normal') {
+        await profil(runtime.profile.gewaehlt);
+        const basis = basisUid();
+        if (mein !== lauf || !basis) return;
+        zeige(basis);
+        setzeBasis(null);
+        return;
+      }
+      await sichereBasis();
+      const { art, ref } = neu.ziel;
+      await profil(art === 'profil' ? ref : runtime.profile.gewaehlt);
+      if (mein !== lauf) return;
+      if (art === 'bild') zeige(ref);
+      else if (art === 'kategorie') zeigeKategorie(ref);
+      else if (angewandt && angewandt.ziel.art !== 'profil' && basisUid()) zeige(basisUid());
+    }
+
+    async function entscheideNeu(art, mein) {
+      if (offenerManager && art !== 'privat') return;
+      const stand = letzteGrenze(new Date(), aktuelleRegeln());
+      const server = serverId;
+      const erreicht = (grenze !== null && stand > grenze)
+        || (aktuelleRegeln().server.an && server !== entschieden);
+      const neu = entscheide(kontext());
+      if (neu.schluessel === schluesselAngewandt() && !erreicht && art !== 'start') {
+        grenze = stand;
+        entschieden = server;
+        benachrichtige();
+        return;
+      }
+      await wende(neu, mein);
+      if (mein !== lauf) return;
+      angewandt = neu.art === 'normal' ? null : neu;
+      grenze = stand;
+      entschieden = server;
+      geklickt = false;
+      benachrichtige();
+    }
+
+    function einreihen(art) {
+      const mein = lauf;
+      kette = kette.then(() => mein === lauf ? entscheideNeu(art, mein) : null)
+        .catch(error => console.error('[DynamicBackgrounds] A rule could not be applied:', error));
+    }
+
+    const weiter = liste => angewandt?.ziel.art === 'kategorie'
+      ? wechsleDiashowBild(...kategoriePool(liste, angewandt.ziel.ref))
+      : wechsleDiashowBild(liste);
+
+    function takt() {
+      const offen = offenerManager !== null;
+      if (aktiv && !offen) {
+        const faellig = entscheide(kontext()).schluessel !== schluesselAngewandt()
+          || (grenze !== null && letzteGrenze(new Date(), aktuelleRegeln()) > grenze);
+        const fremdesProfil = angewandt?.ziel.art === 'profil' && runtime.settings.profil !== angewandt.ziel.ref;
+        if (faellig || fremdesProfil) {
+          if (fremdesProfil) angewandt = null;
+          einreihen('uhr');
+          return false;
+        }
+      }
+      if (offen && geklickt && angewandt) return false;
+      geklickt = false;
+      const ziel = angewandt?.ziel;
+      const gewechselt = ziel?.art === 'bild' ? zeige(ziel.ref)
+        : weiter(bilderJetzt());
+      benachrichtige();
+      return gewechselt;
+    }
+
+    // Events: takt, klick, uhr, zu, sichtbar, regeln, server, privat.
+    function melde(art) {
+      if (art === 'takt') return takt();
+      if (art === 'klick') { geklickt = true; benachrichtige(); return true; }
+      // Privacy does not wait for a pending server switch.
+      if (art === 'privat') {
+        clearTimeout(serverWarten);
+        serverWarten = null;
+        serverId = offenerServer();
+      }
+      if (aktiv) einreihen(art);
+      benachrichtige();
+      return aktiv;
+    }
+
+    function planeWecker() {
+      wecker?.abbrechen();
+      wecker = null;
+      const naechste = naechsteGrenze(new Date(), aktuelleRegeln());
+      if (!aktiv || naechste === Infinity) return;
+      wecker = planeLang(() => { melde('uhr'); planeWecker(); }, naechste - Date.now() + 200);
+    }
+
+    function speichere(neu) {
+      if (vollSchreibsperre) return false;
+      const sauber = bereinigeRegeln(neu);
+      try {
+        Data.save(meta.slug, 'regeln', sauber);
+      } catch (error) {
+        console.error('[DynamicBackgrounds] Saving the rules failed:', error);
+        return false;
+      }
+      regeln = sauber;
+      planeWecker();
+      benachrichtige();
+      melde('regeln');
+      return true;
+    }
+
+    const beiSichtbar = () => { if (!document.hidden) melde('sichtbar'); };
+
+    function stoppe() {
+      aktiv = false;
+      lauf++;
+      clearInterval(takter);
+      wecker?.abbrechen();
+      clearTimeout(serverWarten);
+      try {
+        store?.removeChangeListener(beiServer);
+      } catch (error) {
+        console.error('[DynamicBackgrounds] Releasing the server listener failed:', error);
+      }
+      store = serverId = entschieden = serverWarten = null;
+      takter = wecker = regeln = angewandt = grenze = null;
+      geklickt = false;
+      document.removeEventListener('visibilitychange', beiSichtbar);
+    }
+
+    function starte(standardOffen) {
+      stoppe();
+      aktiv = true;
+      regeln = lies(standardOffen);
+      if (standardOffen && Data.load(meta.slug, 'regeln')) Data.save(meta.slug, 'regeln', regeln);
+      document.addEventListener('visibilitychange', beiSichtbar);
+      verbindeServer();
+      serverId = offenerServer();
+      takter = setInterval(() => {
+        verbindeServer();
+        melde('uhr');
+      }, 30000);
+      planeWecker();
+      einreihen('start');
+    }
+
+    return {
+      starte, stoppe, melde, speichere, abonniere, weiter,
+      serverLesbar: () => !aktiv || !!verbindeServer(),
+      regeln: aktuelleRegeln,
+      stand: bilder => ({
+        angewandt, geklickt,
+        jetzt: entscheide(kontext(bilder)),
+        wartet: aktiv && offenerManager !== null && entscheide(kontext(bilder)).schluessel !== schluesselAngewandt()
+      }),
+      warte: () => kette
+    };
+  })();
 
   const privacy = function () {
     let store = null, verbunden = null, letzterVersuch = 0, signatur = null, epoche = 0;
@@ -3142,7 +4364,7 @@ module.exports = meta => {
     function signaturJetzt() {
       const z = zustand();
       const liste = runtime.settings?.privateCategories;
-      return { z, sig: (z.verborgen ? '1' : '0') + '|' + (Array.isArray(liste) ? liste.join('\n') : '') };
+      return { z, sig: (z.verborgen ? '1' : '0') + '|' + (streamer().an ? '1' : '0') + '|' + (Array.isArray(liste) ? liste.join('\n') : '') };
     }
     function pollAbgleichen() {
       const noetig = runtime.settings?.privacyAuto !== false;
@@ -3160,10 +4382,11 @@ module.exports = meta => {
       if (z.verborgen && !warVerborgen && !z.unsicher && !runtime.settings?.privacyHidden && runtime.settings?.privateCategories?.length) erfolge.ereignis('streamer');
       epoche++;
       try { anzeigeAbgleichen(); } catch (err) { console.error(err); }
+      steuerung.melde('privat');
       hoerer.forEach(fn => { try { fn(); } catch (err) { console.error(err); } });
     }
     function start() {
-      stop();
+      stop(true);
       unsicherGemeldet = false;
       streamerStore();
       aufgehoben = settingsStore.abonniere(() => pruefe());
@@ -3171,13 +4394,13 @@ module.exports = meta => {
       meldeUnsicher(zustand());
       pollAbgleichen();
     }
-    function stop() {
+    function stop(behalteHoerer = false) {
       aufgehoben?.(); aufgehoben = null;
       clearInterval(poll); poll = null;
       clearTimeout(meldeTimer); meldeTimer = null;
       try { verbunden?.removeChangeListener(beiStreamer); } catch (err) { }
       verbunden = null; store = null; letzterVersuch = 0; signatur = null;
-      hoerer.clear();
+      if (!behalteHoerer) hoerer.clear();
     }
     function abonniere(fn) { hoerer.add(fn); return () => hoerer.delete(fn); }
     return { start, stop, pruefe, verborgen, sperre, abonniere, epoche: () => epoche, zustand, streamerAn: () => streamer().an };
@@ -3443,6 +4666,7 @@ module.exports = meta => {
     let verlustGemeldet = false;
 
     function einreihen(schritt) {
+      if (vollSchreibsperre) return Promise.reject(new Error('Collection changes are paused for full backup recovery.'));
       const lauf = kette.then(schritt);
       kette = lauf.catch(() => {});
       return lauf;
@@ -3554,6 +4778,99 @@ module.exports = meta => {
       }).catch(melde);
     }
 
+    function gespeicherteUid(bild) {
+      const alt = basis.get(bild.id);
+      if (!geladen || geloescht.has(bild.id) || !istBildUid(alt?.uid)) return null;
+      return alt.image === bild.image || alt.uid === bild.uid ? alt.uid : null;
+    }
+
+    function bearbeiteBild(bild, aenderungen, verfuegbar, uebernehmen) {
+      return einreihen(async () => {
+        const { id } = bild;
+        const alt = basis.get(id);
+        const pruefe = () => {
+          if (!geladen || !alt || geloescht.has(id) || !verfuegbar()) throw new Error('The image is no longer available.');
+        };
+        pruefe();
+        const neu = bearbeiteBildfelder(alt, aenderungen);
+        if (gleicheFelder(alt, neu)) return;
+        const zaehlerVorher = neuAngelegtZaehler;
+        const db = await openDB(STORE);
+        try {
+          if (neuAngelegtZaehler !== zaehlerVorher) {
+            basis.clear();
+            sicherung.sperren();
+            const verloren = new Error('The image database was recreated.');
+            verloren.name = 'DatabaseRecreated';
+            throw verloren;
+          }
+          pruefe();
+          await schreibeInTransaktion(db, STORE, [neu], []);
+        } finally {
+          db.close();
+        }
+        basis.set(id, neu);
+        uebernehmen();
+        sicherung.planen();
+      });
+    }
+
+    function sichereUid(bild) {
+      return einreihen(async () => {
+        const { id } = bild;
+        const alt = basis.get(id);
+        if (!geladen || geloescht.has(id) || !alt) return null;
+        let uid = gespeicherteUid(bild);
+        if (!uid) {
+          if (alt.image !== bild.image) return null;
+          const zaehlerVorher = neuAngelegtZaehler;
+          const db = await openDB(STORE);
+          try {
+            if (neuAngelegtZaehler !== zaehlerVorher) {
+              basis.clear();
+              sicherung.sperren();
+              const verloren = new Error('The image database was recreated.');
+              verloren.name = 'DatabaseRecreated';
+              throw verloren;
+            }
+            uid = await new Promise((resolve, reject) => {
+              const tx = db.transaction(STORE, 'readwrite');
+              const store = tx.objectStore(STORE);
+              const request = store.get(id);
+              let neu = null, fehler;
+              tx.oncomplete = () => resolve(neu);
+              tx.onabort = () => reject(fehler || tx.error || new DOMException('The transaction was aborted.', 'AbortError'));
+              request.onsuccess = () => {
+                const record = request.result;
+                if (!record || geloescht.has(id)) return;
+                try {
+                  neu = istBildUid(record.uid) ? record.uid : neueBildUid();
+                  if (neu !== record.uid) store.put({ ...record, uid: neu });
+                } catch (error) {
+                  fehler = error;
+                  tx.abort();
+                }
+              };
+            });
+          } finally {
+            db.close();
+          }
+          if (!uid) return null;
+          basis.set(id, { ...alt, uid });
+          sicherung.beiUid();
+        }
+        if (geloescht.has(id)) return null;
+        if (pluginLaeuft) {
+          bild.uid = uid;
+          for (const liste of [runtime._cachedImages, offenerManager?.bilder?.()]) {
+            const aktuell = liste?.find(e => e.id === id && e.image === bild.image);
+            if (aktuell) aktuell.uid = uid;
+          }
+        }
+        return uid;
+      });
+    }
+
     // Alte ids bleiben gemerkt, sonst bringt ein veraltetes Schreiben sie zurück.
     function ersetzen(vorlagen, alteIds, uebernehmen) {
       return einreihen(async () => {
@@ -3581,10 +4898,12 @@ module.exports = meta => {
     }
 
     function merkeLoeschung(ids) {
+      if (vollSchreibsperre) return;
       ids.forEach(id => geloescht.add(id));
     }
 
     function loesche(ids) {
+      if (vollSchreibsperre) return;
       merkeLoeschung(ids);
       // Sonst schreibt das nächste Schreiben die Bilder aus dem Zwischenspeicher zurück.
       if (Array.isArray(runtime._cachedImages)) {
@@ -3603,6 +4922,7 @@ module.exports = meta => {
     }
 
     function leeren({ geleert, blockiert, fehler }) {
+      if (vollSchreibsperre) return fehler(new Error('Collection changes are paused for full backup recovery.'));
       return einreihen(() => new Promise(fertig => {
         const req = indexedDB.deleteDatabase(DB_NAME);
         const bisherige = () => new Set([...basis.keys(), ...(runtime._cachedImages || []).map(e => e.id)]);
@@ -3610,22 +4930,29 @@ module.exports = meta => {
         req.onsuccess = () => {
           alte ??= bisherige();
           zuruecksetzen();
-          merkeLoeschung(alte);
+          alte.forEach(id => geloescht.add(id));
           (runtime._cachedImages || []).forEach(e => { if (alte.has(e.id)) { releaseSlideSrc(e); clearObjectURL(e); } });
           runtime._cachedImages = (runtime._cachedImages || []).filter(e => !alte.has(e.id));
           geleert(alte);
           fertig();
           if (runtime._cachedImages.length) schreiben(() => runtime._cachedImages);
         };
-        req.onblocked = () => { alte = bisherige(); blockiert(); fertig(); };
+        req.onblocked = () => { alte = bisherige(); blockiert(); };
         req.onerror = e => { fehler(e.target?.error); fertig(); };
       }));
     }
 
     const naechsteNachGeloeschten = () => Math.max(0, ...geloescht) + 1;
     const abmelden = () => { geladen = false; };
+    function neuerStand() {
+      abmelden();
+      basis.clear();
+      geloescht.clear();
+      hatteBilderMerker = undefined;
+      verlustGemeldet = false;
+    }
 
-    return { lade, schreiben, ersetzen, loesche, merkeLoeschung, zuruecksetzen, leeren, naechsteNachGeloeschten, abmelden, istGeladen: () => geladen, meldeLadefehler };
+    return { lade, schreiben, bearbeiteBild, sichereUid, gespeicherteUid, ersetzen, loesche, merkeLoeschung, zuruecksetzen, leeren, naechsteNachGeloeschten, abmelden, neuerStand, warte: () => kette, istGeladen: () => geladen, meldeLadefehler };
   })();
 
   // Discords IndexedDB kann von allein leer werden, deshalb die Kopie als Datei.
@@ -3636,7 +4963,7 @@ module.exports = meta => {
     const START_VERZOEGERUNG_MS = 20 * 1000;
     const RESERVE_BYTES = 512 * 1024 * 1024;
     const merker = new WeakMap();
-    let timer = null, laeuft = false, nochmal = false, gestoppt = false, gesperrt = false;
+    let timer = null, auftrag = null, nochmal = false, gestoppt = false, gesperrt = false;
     let staendeCache = [];
     let werkzeug;
 
@@ -3756,7 +5083,8 @@ module.exports = meta => {
         const { hash, ext } = await pruefsumme(e.image);
         out.push({
           item: e,
-          eintrag: { hash, ext, size: e.image.size, name: e.origName || e.image.name || '', category: e.category || FALLBACK_CATEGORY, favorite: !!e.favorite, order: i + 1 }
+          eintrag: { hash, ext, size: e.image.size, name: e.origName || e.image.name || '', origSize: e.origSize,
+            origHash: e.origHash, category: e.category || FALLBACK_CATEGORY, favorite: !!e.favorite, order: i + 1, ...bildZusatzfelder(e) }
         });
       }
       return out;
@@ -3803,7 +5131,8 @@ module.exports = meta => {
       for (const b of beschr) { const n = bildDateiName(b.eintrag); if (!nachName.has(n)) nachName.set(n, b.item); }
 
       const intakt = await intakteDateien(bilderVerz, nachName);
-      const passt = staende.length > 0 && standPasst(staende[staende.length - 1], eintraege, kategorien);
+      const letzterStand = staende.at(-1);
+      const passt = standPasst(letzterStand, eintraege, kategorien);
       if (passt && intakt.size === nachName.size) return;
 
       await aufruf(fs.mkdir, bilderVerz, { recursive: true });
@@ -3813,8 +5142,13 @@ module.exports = meta => {
       for (const n of await liesVerzeichnis(standVerz)) if (n.endsWith('.tmp')) await entferne(path.join(standVerz, n));
 
       const vorhandeneBilder = new Set(bilderDateien.filter(n => !n.endsWith('.tmp') && (!nachName.has(n) || intakt.has(n))));
-      const neuerStand = passt ? null : { datei: 'stand-' + Date.now() + '.json', format: 1, created: new Date().toISOString(), categories: kategorien, images: eintraege };
-      const plan = neuerStand
+      const nurUid = !passt && standPasst(letzterStand, eintraege, kategorien, { ohneUid: true });
+      const neuerStand = passt ? null : {
+        datei: nurUid ? letzterStand.datei : 'stand-' + Date.now() + '.json',
+        format: 1, created: nurUid ? letzterStand.created : new Date().toISOString(),
+        categories: kategorien, images: eintraege
+      };
+      const plan = neuerStand && !nurUid
         ? planeSicherung({ neuerStand, staende, vorhandeneBilder, max: MAX_STAENDE })
         : { schreibeBilder: [...nachName.keys()].filter(n => !intakt.has(n)), loescheStaende: [], loescheBilder: [] };
 
@@ -3850,13 +5184,12 @@ module.exports = meta => {
 
     function starte() {
       timer = null;
-      if (laeuft) { nochmal = true; return; }
-      laeuft = true;
-      lauf().catch(err => {
+      if (auftrag) { nochmal = true; return; }
+      auftrag = lauf().catch(err => {
         console.error('[DynamicBackgrounds] Backup failed:', err);
         meldeEinmal('sicherungFehler', 'Backup failed: ' + (err?.message || err), 'error');
       }).finally(() => {
-        laeuft = false;
+        auftrag = null;
         if (nochmal) { nochmal = false; planen(); }
       });
     }
@@ -3891,10 +5224,11 @@ module.exports = meta => {
 
     return {
       planen,
+      beiUid: () => { if (timer === null) planen(); },
       beimStart: () => { gestoppt = false; planen(START_VERZOEGERUNG_MS); },
       sperren: () => { gesperrt = true; },
       entsperren: () => { gesperrt = false; },
-      stopp: () => { gestoppt = true; clearTimeout(timer); timer = null; },
+      stopp: () => { gestoppt = true; clearTimeout(timer); timer = null; return auftrag; },
       staende: () => staendeCache,
       aktualisiereStaende: () => { if (dateisystem()) liesStaende().catch(e => console.warn('[DynamicBackgrounds] Could not read the backups:', e.message)); },
       ladeStand
@@ -3907,6 +5241,7 @@ module.exports = meta => {
     const state = useRef({ items: [], loaded: false, closed: false });
 
     const setItems = useCallback(update => {
+      if (vollSchreibsperre) return;
       const current = state.current;
       // Vor dem Laden würde eine Teilliste den gespeicherten Bestand ersetzen.
       if (!current.loaded || current.closed) return;
@@ -3921,13 +5256,39 @@ module.exports = meta => {
       speicher.schreiben(() => current.items);
     }, []);
 
+    const saveEdit = useCallback((bild, aenderungen) => {
+      const current = state.current;
+      const passt = e => e.id === bild.id && e.image === bild.image;
+      const verfuegbar = () => {
+        const eintrag = current.items.find(passt);
+        return !current.closed && eintrag && !privacy.sperre(bildKategorie(eintrag));
+      };
+      return speicher.bearbeiteBild(bild, aenderungen, verfuegbar, () => {
+        const uebernehme = liste => liste.map(e => passt(e) ? bearbeiteBildfelder(e, aenderungen) : e);
+        if (current.closed) current.items = uebernehme(current.items);
+        else setItems(uebernehme);
+        if (!pluginLaeuft) return;
+        if (current.closed && runtime._cachedImages) runtime._cachedImages = uebernehme(runtime._cachedImages);
+        const gespeichert = current.items.find(passt);
+        if (gespeichert && ['fokusX', 'fokusY', 'dunkel'].some(feld => Object.hasOwn(aenderungen, feld))) {
+          backgroundLayer.aktualisiereBild(gespeichert);
+        }
+      });
+    }, [setItems]);
+
     useEffect(() => {
       const current = state.current;
       current.closed = false;
       const handle = {
         setImages: setItems,
         istGeladen: () => current.loaded,
-        bilder: () => current.items
+        bilder: () => current.items,
+        uebernehme: items => {
+          current.items = items;
+          current.loaded = true;
+          setShown(items);
+          setReady(true);
+        }
       };
       offenerManager = handle;
       erfolge.managerAuf();
@@ -3960,19 +5321,28 @@ module.exports = meta => {
         if (!owner) return;
         if (pluginLaeuft) cacheAktualisieren(current.items);
         speicher.schreiben(() => current.items);
+        steuerung.melde('zu');
       };
     }, []);
 
-    return [items, setItems, ready];
+    return [items, setItems, ready, saveEdit];
   }
 
   async function stelleWiederHer(stand, alteIds = []) {
+    const epoche = vollImportEpoche;
+    if (vollImportBlockiert(epoche)) throw new Error('A full backup restore is in progress.');
     const dateien = await sicherung.ladeStand(stand);
     if (!dateien.length) throw new Error('This backup contains no images, nothing was changed.');
     const vorlagen = [];
     for (const { eintrag, datei } of dateien) {
-      vorlagen.push({ order: eintrag.order, image: datei, thumb: await makeThumb(datei), selected: false, favorite: !!eintrag.favorite, category: eintrag.category || FALLBACK_CATEGORY });
+      const vorlage = { order: eintrag.order, image: datei, thumb: await makeThumb(datei), selected: false,
+        favorite: !!eintrag.favorite, category: eintrag.category || FALLBACK_CATEGORY, ...bildZusatzfelder(eintrag) };
+      if (typeof eintrag.name === 'string' && eintrag.name) vorlage.origName = eintrag.name;
+      if (Number.isSafeInteger(eintrag.origSize) && eintrag.origSize > 0) vorlage.origSize = eintrag.origSize;
+      if (typeof eintrag.origHash === 'string' && /^[a-f0-9]{64}$/.test(eintrag.origHash)) vorlage.origHash = eintrag.origHash;
+      vorlagen.push(vorlage);
     }
+    if (vollImportBlockiert(epoche)) throw new Error('A full backup restore interrupted the import.');
     return speicher.ersetzen(vorlagen, alteIds, neu => {
       sicherung.entsperren();
       if (pluginLaeuft && Array.isArray(runtime._cachedImages)) runtime._cachedImages.forEach(e => { releaseSlideSrc(e); clearObjectURL(e); });
@@ -3990,7 +5360,308 @@ module.exports = meta => {
         selectedCategory: null,
         slideshow: mitKategorienFilter(prev.slideshow, diashowKategorien(prev.slideshow).filter(c => kategorien.includes(c)))
       }));
+      filtereProfilKategorien(c => kategorien.includes(c));
     });
+  }
+
+  const VOLL_EINSPIELEN_LAUF = Symbol.for('DynamicBackgrounds.Vollsicherung');
+  const VOLL_KONFIG_NEU_LADEN = Symbol.for('DynamicBackgrounds.Vollsicherung.Konfiguration');
+  let vollRecoveryFehlgeschlagen = false;
+  let vollImportEpoche = 0;
+  const vollImportBlockiert = epoche => vollSchreibsperre || !!globalThis[VOLL_EINSPIELEN_LAUF] || epoche !== vollImportEpoche;
+
+  function vollKonfigPfad() {
+    return require('path').join(BdApi.Plugins.folder, meta.slug + '.config.json');
+  }
+  const vollTempPfad = () => vollKonfigPfad() + '.einspielen.tmp';
+
+  function entferneVollTemp() {
+    const fs = require('fs');
+    const temp = vollTempPfad();
+    try {
+      if (fs.existsSync(temp)) fs.unlinkSync(temp);
+    } catch (error) {
+      console.warn('[DynamicBackgrounds] Could not remove the temporary restore file:', error);
+    }
+  }
+
+  function liesVollKonfig() {
+    const fs = require('fs');
+    let text;
+    try {
+      text = fs.readFileSync(vollKonfigPfad(), 'utf8');
+    } catch (error) {
+      if (error?.code === 'ENOENT' || /^ENOENT\b/.test(error?.message || '')) return null;
+      throw error;
+    }
+    const inhalt = JSON.parse(text);
+    if (!vollObjekt(inhalt)) throw new Error('Invalid DynamicBackgrounds configuration.');
+    return inhalt;
+  }
+
+  function schreibeVollKonfig(inhalt) {
+    const fs = require('fs');
+    const ziel = vollKonfigPfad();
+    const temp = vollTempPfad();
+    // BdApi.Data überschreibt die ganze Datei direkt, der Rückrollstand muss atomar sichtbar sein.
+    try {
+      fs.writeFileSync(temp, JSON.stringify(inhalt), { encoding: 'utf8', flush: true });
+      fs.renameSync(temp, ziel);
+    } catch (error) {
+      entferneVollTemp();
+      throw error;
+    }
+  }
+
+  async function vollBildTransaktion(arbeit) {
+    const db = await openDB('images');
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction('images', 'readwrite', { durability: 'strict' });
+        const store = tx.objectStore('images');
+        let fehler, ergebnis;
+        const absichern = fn => () => {
+          try { ergebnis = fn(); }
+          catch (error) { fehler = error; tx.abort(); }
+        };
+        tx.oncomplete = () => resolve(ergebnis);
+        tx.onabort = () => reject(fehler || tx.error || new DOMException('The restore transaction was aborted.', 'AbortError'));
+        absichern(() => arbeit(store, absichern))();
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  function schreibeVollBilder(images, journal, melde) {
+    let bilder = 0, bytes = 0;
+    const gesamt = images.reduce((summe, { image }) => summe + image.size, 0);
+    const fortschritt = () => melde?.({ bilder, anzahl: images.length, bytes, gesamt });
+    fortschritt();
+    return vollBildTransaktion((store, absichern) => {
+      const anzahl = store.count();
+      anzahl.onsuccess = absichern(() => {
+        if (anzahl.result !== 0) return false;
+        for (const bild of images) {
+          const anfrage = store.add({ ...bild, _vollEinspielen: journal.id });
+          if (melde) anfrage.addEventListener('success', () => {
+            bilder++;
+            bytes += bild.image.size;
+            fortschritt();
+          });
+        }
+        return true;
+      });
+    });
+  }
+
+  async function vollSammlungLeer() {
+    const db = await openDB('images');
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction('images', 'readonly');
+        const anzahl = tx.objectStore('images').count();
+        tx.oncomplete = () => resolve(anzahl.result === 0);
+        tx.onabort = () => reject(tx.error || anzahl.error);
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  async function rolleVollsicherungZurueck(journal) {
+    if (!istBildUid(journal?.id) || !vollObjekt(journal.vorher) || Object.hasOwn(journal.vorher, 'einspielen') ||
+        !Array.isArray(journal.uids) || !journal.uids.every(istBildUid)) throw new Error('The full backup recovery record is invalid.');
+    const uids = new Set(journal.uids);
+    if (uids.size) await vollBildTransaktion((store, absichern) => {
+      const loeschen = [];
+      const anfrage = store.openCursor();
+      anfrage.onsuccess = absichern(() => {
+        const cursor = anfrage.result;
+        if (!cursor) {
+          for (const id of loeschen) store.delete(id);
+          return;
+        }
+        const bild = cursor.value;
+        // Eine bereits vorhandene UID allein ist kein Nachweis, dass dieses Einspielen ihr Bild geschrieben hat.
+        if (bild._vollEinspielen === journal.id && uids.has(bild.uid)) loeschen.push(cursor.primaryKey);
+        cursor.continue();
+      });
+    });
+    try {
+      schreibeVollKonfig(journal.vorher);
+    } catch (error) {
+      if (JSON.stringify(liesVollKonfig()) !== JSON.stringify(journal.vorher)) throw error;
+    }
+  }
+
+  async function recacheVollKonfig() {
+    globalThis[VOLL_KONFIG_NEU_LADEN] = true;
+    if (!await Data.recache(meta.slug)) throw new Error('BetterDiscord could not reload the restored configuration.');
+    delete globalThis[VOLL_KONFIG_NEU_LADEN];
+  }
+
+  function pruefeOffeneVollsicherung() {
+    const konfig = liesVollKonfig();
+    if (konfig && Object.hasOwn(konfig, 'einspielen')) return (async () => {
+      await rolleVollsicherungZurueck(konfig.einspielen);
+      await recacheVollKonfig();
+    })();
+    entferneVollTemp();
+    if (globalThis[VOLL_KONFIG_NEU_LADEN]) return recacheVollKonfig();
+  }
+
+  function pruefeVollZugriff(epoche) {
+    if (!pluginLaeuft || privacy.verborgen() || privacy.streamerAn() || privacy.epoche() !== epoche) {
+      throw Object.assign(new Error('Full backups are unavailable while privacy is active or has changed.'), { code: 'VOLL_PRIVACY' });
+    }
+  }
+
+  async function exportiereVollsicherung({ pruefe = () => {}, melde } = {}) {
+    if (vollSchreibsperre || profilSpeichert || globalThis[VOLL_EINSPIELEN_LAUF] || !speicher.istGeladen()) {
+      throw new Error('The collection is not ready for a full backup.');
+    }
+    const epoche = privacy.epoche(), importEpoche = vollImportEpoche;
+    const zugriff = () => {
+      pruefe();
+      pruefeVollZugriff(epoche);
+      if (vollSchreibsperre || vollImportEpoche !== importEpoche) throw new Error('The collection changed during the full backup.');
+    };
+    zugriff();
+    await speicher.warte();
+    const db = await openDB('images');
+    let images;
+    try { images = await getAllItems(db, 'images'); }
+    finally { db.close(); }
+    const daten = Object.fromEntries(VOLL_DATEN_FELDER.map(key => [key, structuredClone(Data.load(meta.slug, key))]));
+    if (daten.profile?.v === 1) {
+      daten.profile = profilMitAktuellenWerten();
+      daten.settings = structuredClone(runtime.settings);
+    }
+    daten.achievements = await erfolge.fuerVollsicherung();
+    const datei = await baueVollsicherung({ ...daten, version: meta.version, images }, { pruefe: zugriff, melde });
+    zugriff();
+    return datei;
+  }
+
+  async function pruefeVollDatei(datei, { pruefe = () => {}, melde } = {}) {
+    const epoche = privacy.epoche();
+    const zugriff = () => { pruefe(); pruefeVollZugriff(epoche); };
+    zugriff();
+    const ergebnis = await pruefeVollsicherung(datei, { pruefe: zugriff, melde });
+    const leer = !!ergebnis.stand && await vollSammlungLeer();
+    zugriff();
+    return { ...ergebnis, epoche, leer };
+  }
+
+  function sperreNachVollFehler(error) {
+    vollRecoveryFehlgeschlagen = true;
+    vollSchreibsperre = true;
+    console.error('[DynamicBackgrounds] Full backup recovery failed:', error);
+    UI.showToast('Full backup recovery could not finish. Storage is read-only. Free disk space if needed and restart Discord.', { type: 'error', timeout: 15000 });
+  }
+
+  async function schreibeVollstand(stand, pruefeZugriff, melde) {
+    const vorher = liesVollKonfig() || {};
+    if (Object.hasOwn(vorher, 'einspielen')) {
+      const error = new Error('An earlier full backup restore still needs recovery.');
+      sperreNachVollFehler(error);
+      throw error;
+    }
+    const migrationen = { ...vorher.migrationen, standardKategorie: true };
+    const neu = { ...vorher, hatteBilder: true, migrationen };
+    for (const key of VOLL_DATEN_FELDER) {
+      if (stand[key] === null) delete neu[key];
+      else neu[key] = stand[key];
+    }
+    if (neu.settings || neu.profile) neu.settings = bereinigeEinstellungen(neu.settings, migrationen, true).settings;
+    if (neu.profile) Object.assign(neu, bereinigeProfilstand(neu.profile, neu.settings));
+    const journal = { id: neueBildUid(), vorher, uids: stand.images.map(bild => bild.uid) };
+    let commitVersucht = false;
+    try {
+      pruefeZugriff();
+      schreibeVollKonfig({ ...vorher, einspielen: journal });
+      if (!await schreibeVollBilder(stand.images, journal, melde)) {
+        schreibeVollKonfig(vorher);
+        return false;
+      }
+      pruefeZugriff();
+      schreibeVollKonfig({ ...neu, einspielen: journal });
+      commitVersucht = true;
+      schreibeVollKonfig(neu);
+    } catch (error) {
+      try {
+        const aktuell = liesVollKonfig();
+        if (aktuell?.einspielen?.id === journal.id) await rolleVollsicherungZurueck(aktuell.einspielen);
+        else if (commitVersucht && JSON.stringify(aktuell) === JSON.stringify(neu)) return true;
+      } catch (rollbackError) {
+        sperreNachVollFehler(rollbackError);
+        throw new AggregateError([error, rollbackError], 'The full backup restore and its rollback failed.');
+      }
+      throw error;
+    }
+    return true;
+  }
+
+  async function fuehreVollsicherungEin(datei, { geprueft, melde }) {
+    const { stand, fehler, epoche, leer } = geprueft ?? await pruefeVollDatei(datei);
+    const pruefeZugriff = () => pruefeVollZugriff(epoche);
+    pruefeZugriff();
+    if (!stand) return { status: 'invalid', fehler };
+    if (!leer) return { status: 'not-empty' };
+    vollSchreibsperre = true;
+    rundeWartet = null;
+    let neuStarten = false;
+    try {
+      clearTimeout(patchNotesTimer);
+      slideshowClock.pause();
+      await Promise.all([speicher.warte(), erfolge.warteAufSchreiben(), sicherung.stopp()]);
+      if (!await vollSammlungLeer()) {
+        pruefeZugriff();
+        return { status: 'not-empty' };
+      }
+      if (!await schreibeVollstand(stand, pruefeZugriff, melde)) return { status: 'not-empty' };
+      try {
+        await recacheVollKonfig();
+      } catch (error) {
+        sperreNachVollFehler(error);
+        throw Object.assign(error, { code: 'VOLL_RELOAD' });
+      }
+      neuStarten = pluginLaeuft;
+      if (neuStarten) lifecycle.stop(true);
+    } finally {
+      if (!vollRecoveryFehlgeschlagen) {
+        vollSchreibsperre = false;
+        if (pluginLaeuft) {
+          sicherung.beimStart();
+          slideshowClock.resume();
+          schedulePatchNotes();
+          await erfolge.weiterNachVollsicherung();
+        }
+      }
+    }
+    if (neuStarten) {
+      speicher.neuerStand();
+      glutDaten.neuLesen();
+      await lifecycle.start(true);
+      if (!pluginLaeuft || !speicher.istGeladen()) {
+        throw Object.assign(new Error('The full backup was written, but its collection could not be reloaded.'), { code: 'VOLL_RELOAD' });
+      }
+      offenerManager?.uebernehme(runtime._cachedImages);
+    }
+    return { status: 'restored', anzahl: stand.images.length };
+  }
+
+  async function spieleVollsicherungEin(datei, optionen = {}) {
+    if (vollSchreibsperre || profilSpeichert || globalThis[VOLL_EINSPIELEN_LAUF] || !speicher.istGeladen()) {
+      throw new Error('The collection is not ready for a full backup restore.');
+    }
+    if (typeof Data.recache !== 'function') throw new Error('This BetterDiscord version cannot reload the restored configuration.');
+    vollImportEpoche++;
+    const lauf = fuehreVollsicherungEin(datei, optionen);
+    globalThis[VOLL_EINSPIELEN_LAUF] = lauf;
+    try { return await lauf; }
+    finally { delete globalThis[VOLL_EINSPIELEN_LAUF]; }
   }
 
   function ManagerComponent({ onRequestClose }) {
@@ -4027,6 +5698,7 @@ module.exports = meta => {
       let pressedOutside = false;
 
       const isOutside = (target) => {
+        if (frame.querySelector('.DynamicBackgrounds-backup')) return false;
         if (target.isConnected === false) return false;
         if (findContainer(frame).contains(target)) return false;
         if (target.closest(`[id="${meta.slug}"]`)) return false;
@@ -4048,7 +5720,9 @@ module.exports = meta => {
       };
       const keydown = (event) => {
         if (event.key !== 'Escape') return;
-        if (document.querySelector('.DynamicBackgrounds-confirm, .DynamicBackgrounds-settingsView, .DynamicBackgrounds-moreMenu, .DynamicBackgrounds-emberEditor')) return;
+        if (frame.querySelector('.DynamicBackgrounds-backup')) return;
+        if (document.querySelector('.DynamicBackgrounds-confirm, .DynamicBackgrounds-settingsView, .DynamicBackgrounds-moreMenu, .DynamicBackgrounds-emberEditor, .DynamicBackgrounds-focusEditor, .DynamicBackgrounds-rename, .DynamicBackgrounds-searchBox')) return;
+        if (event.target?.closest?.('[role="menu"], [role="dialog"]') && !frame.contains(event.target)) return;
         const container = findContainer(frame);
         if (container !== frame && container.children.length > 1) return;
         event.preventDefault();
@@ -4079,7 +5753,7 @@ module.exports = meta => {
         style: { overflow: 'visible' },
         'data-frame': extras.frame, 'data-shine': extras.shine, 'data-scheme': extras.scheme,
       },
-      jsx('div', { className: 'DynamicBackgrounds-popoutInner' }, jsx(ManagerBody)),
+      jsx('div', { className: 'DynamicBackgrounds-popoutInner' }, jsx(ManagerBody, { frameRef })),
     );
   }
 
@@ -4444,8 +6118,565 @@ module.exports = meta => {
 
   const gridClassName = () => discordClasses('DynamicBackgrounds-gridWrapper', runtime.scrollbar?.thin);
 
-  function ManagerBody() {
-    const [images, setImages, imagesReady] = useImageStore();
+  const PROFIL_ICONS = {
+    pencil: 'M3 17.25V21h3.75l11-11-3.75-3.75-11 11zM20.71 7.04a1 1 0 000-1.42l-2.33-2.33a1 1 0 00-1.42 0l-1.83 1.83 3.75 3.75z',
+    clock: 'M12 2a10 10 0 100 20 10 10 0 000-20zm1 5v4.6l3.3 2-.8 1.3-4-2.4V7z',
+    alert: 'M12 2a10 10 0 100 20 10 10 0 000-20zm-1.2 5h2.4v7h-2.4zm0 8.5h2.4V18h-2.4z',
+    warn: 'M12 2.5L1 21.5h22zM10.9 10h2.2v5h-2.2zm0 6.5h2.2v2.2h-2.2z'
+  };
+  function profilIcon(d, key, size = 16) {
+    return jsx('svg', { key, width: size, height: size, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true' }, jsx('path', { d }));
+  }
+
+  function ProfilePicker() {
+    const [ansicht, setAnsicht] = useState(null);
+    const [name, setName] = useState('');
+    const [fehler, setFehler] = useState('');
+    const [speichert, setSpeichert] = useState(false);
+    const wrap = useRef(null), panel = useRef(null), knopf = useRef(null), oeffner = useRef(null);
+    const { liste, gewaehlt } = runtime.profile;
+    const aktiv = aktivesProfil();
+    const basis = liste.find(p => p.uid === gewaehlt);
+    const voruebergehend = aktiv.uid !== gewaehlt;
+    const menu = ansicht?.art === 'menu';
+    const form = ansicht?.art === 'new' || ansicht?.art === 'rename';
+    const nameFehler = form && name.trim() ? pruefeProfilName(name, ansicht.profil?.uid) : '';
+    const amLimit = liste.length >= PROFIL_MAX;
+    const letzter = liste.length === 1;
+    const id = 'DynamicBackgrounds-profilePanel';
+    const fehlId = id + '-error';
+
+    function schliessen(fokus = true) {
+      oeffner.current = null;
+      setAnsicht(null);
+      if (fokus) knopf.current?.focus();
+    }
+
+    function zurueck() {
+      setFehler('');
+      setAnsicht({ art: 'menu' });
+    }
+
+    useLayoutEffect(() => {
+      if (!ansicht) return;
+      if (menu) {
+        const element = oeffner.current && panel.current?.querySelector(`[data-action="${oeffner.current}"]`);
+        oeffner.current = null;
+        const ziel = element && !element.disabled ? element : panel.current?.querySelector('[aria-checked="true"]');
+        ziel?.focus();
+      } else {
+        const feld = panel.current?.querySelector('input');
+        (feld || panel.current?.querySelector('[data-initial]'))?.focus();
+        feld?.select();
+      }
+    }, [ansicht, menu]);
+
+    useEffect(() => {
+      if (!ansicht) return;
+      const aussen = event => {
+        if (menu && !speichert && !wrap.current?.contains(event.target)) schliessen(false);
+      };
+      const taste = event => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (speichert) return;
+        if (menu) schliessen();
+        else zurueck();
+      };
+      document.addEventListener('mousedown', aussen, true);
+      document.addEventListener('keydown', taste, true);
+      return () => {
+        document.removeEventListener('mousedown', aussen, true);
+        document.removeEventListener('keydown', taste, true);
+      };
+    }, [ansicht, menu, speichert]);
+
+    function menuTasten(event) {
+      if (speichert) return;
+      if (event.key === 'Tab') {
+        schliessen();
+        return;
+      }
+      const zeile = event.target.closest('.DynamicBackgrounds-profileRow');
+      const wahlen = Array.from(panel.current.querySelectorAll('[data-profile-choice]:not(:disabled)'));
+      const start = wahlen.indexOf(zeile?.querySelector('[data-profile-choice]') || event.target);
+      let ziel;
+      if (event.key === 'ArrowDown') ziel = wahlen[(start + 1) % wahlen.length];
+      else if (event.key === 'ArrowUp') ziel = wahlen[(start - 1 + wahlen.length) % wahlen.length];
+      else if (event.key === 'Home') ziel = wahlen[0];
+      else if (event.key === 'End') ziel = wahlen.at(-1);
+      else if (zeile && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+        const knoepfe = Array.from(zeile.querySelectorAll('button:not(:disabled)'));
+        ziel = knoepfe[knoepfe.indexOf(event.target) + (event.key === 'ArrowRight' ? 1 : -1)];
+      } else return;
+      event.preventDefault();
+      event.stopPropagation();
+      ziel?.focus();
+    }
+
+    function dialogTasten(event) {
+      if (event.key !== 'Tab') return;
+      const knoepfe = Array.from(panel.current.querySelectorAll('input:not(:disabled),button:not(:disabled)'));
+      const grenze = event.shiftKey ? knoepfe[0] : knoepfe.at(-1);
+      if (document.activeElement !== grenze && knoepfe.length) return;
+      event.preventDefault();
+      (event.shiftKey ? knoepfe.at(-1) : knoepfe[0])?.focus();
+    }
+
+    function zeige(art, profil, event) {
+      oeffner.current = event.currentTarget.dataset.action;
+      setName(art === 'rename' ? profil.name : '');
+      setFehler('');
+      setAnsicht({ art, profil });
+    }
+
+    async function speichern(arbeit, text, wechsel) {
+      if (speichert) return;
+      setSpeichert(true);
+      setFehler('');
+      try {
+        await arbeit();
+        schliessen();
+      } catch (error) {
+        console.error('[DynamicBackgrounds] ' + text, error);
+        if (wechsel) setAnsicht({ art: 'error', retry: arbeit, reload: error.code === 'PROFIL_RELOAD' });
+        else panel.current?.querySelector('input, [data-initial]')?.focus();
+        setFehler(error.code === 'PROFIL_RELOAD' ? error.message : text);
+      } finally {
+        setSpeichert(false);
+      }
+    }
+
+    const wechselFehler = 'Couldn’t switch profiles';
+    const waehle = (profil, event) => {
+      if (!voruebergehend && profil.uid === aktiv.uid) return schliessen();
+      oeffner.current = event.currentTarget.dataset.action;
+      speichern(() => wendeProfilAn(profil.uid, { basis: true }), wechselFehler, true);
+    };
+    const knopfText = (key, text, onClick, klasse = '', extras = {}) => jsx('button', {
+      key, type: 'button', className: 'DynamicBackgrounds-profileButton' + klasse, onClick, disabled: speichert, ...extras
+    }, text);
+    const profilWerkzeug = (profil, art, d, disabled = false) => jsx('button', {
+      key: art, type: 'button', role: 'menuitem', tabIndex: -1,
+      'aria-label': (art === 'rename' ? 'Rename ' : 'Delete ') + profil.name,
+      title: art === 'rename' ? 'Rename profile' : letzter ? 'The last profile can’t be deleted.' : 'Delete profile',
+      className: 'DynamicBackgrounds-profileTool', disabled: disabled || speichert,
+      'data-action': art + profil.uid, onClick: event => zeige(art, profil, event)
+    }, profilIcon(d));
+    const hinweis = (key, text, alarm = false) => jsx('p', {
+      key, className: 'DynamicBackgrounds-profileNote' + (alarm ? ' error' : ''),
+      id: alarm ? fehlId : undefined, role: alarm ? 'alert' : undefined
+    }, alarm ? [profilIcon(PROFIL_ICONS.alert, 'icon', 14), text] : text);
+    const zeilen = menu && liste.map(profil => jsx('div', {
+      key: profil.uid, role: 'group', 'aria-label': profil.name,
+      className: 'DynamicBackgrounds-profileRow' + (profil.uid === aktiv.uid ? ' on' : '')
+    }, [
+      jsx('button', {
+        key: 'pick', type: 'button', role: 'menuitemradio', tabIndex: -1, 'aria-checked': profil.uid === aktiv.uid,
+        className: 'DynamicBackgrounds-moreItem', disabled: speichert, 'data-profile-choice': true,
+        'data-action': 'pick' + profil.uid, onClick: event => waehle(profil, event)
+      }, [
+        jsx('span', { key: 'mark', className: 'DynamicBackgrounds-profileMark' }, profil.uid === aktiv.uid ? profilIcon(BAR_ICONS.check) : null),
+        jsx('span', { key: 'name', className: 'DynamicBackgrounds-moreText', title: profil.name }, profil.name)
+      ]),
+      profilWerkzeug(profil, 'rename', PROFIL_ICONS.pencil),
+      profilWerkzeug(profil, 'delete', BAR_ICONS.trash, letzter)
+    ]));
+    const satz = ansicht?.art === 'delete' ? `Delete ${ansicht.profil.name}?`
+      : ansicht?.art === 'error' ? wechselFehler
+      : ansicht?.art === 'new' ? 'New profile' : 'Rename profile';
+
+    return jsx('div', { ref: wrap, className: 'DynamicBackgrounds-profileWrap' }, [
+      jsx('button', {
+        key: 'trigger', ref: knopf, type: 'button',
+        className: 'DynamicBackgrounds-profileChip' + (ansicht ? ' open' : ''),
+        'aria-haspopup': 'menu', 'aria-expanded': !!ansicht, 'aria-controls': ansicht ? id : undefined,
+        onClick: () => { if (!ansicht) setAnsicht({ art: 'menu' }); else if (!speichert) schliessen(); },
+        onKeyDown: event => {
+          if (ansicht || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return;
+          event.preventDefault();
+          setAnsicht({ art: 'menu' });
+        }
+      }, [
+        voruebergehend ? profilIcon(PROFIL_ICONS.clock, 'clock') : null,
+        jsx('span', { key: 'label' }, 'Profile'),
+        jsx('b', { key: 'name', title: aktiv.name }, aktiv.name),
+        profilIcon(BAR_ICONS.chevron, 'chevron', 18)
+      ]),
+      menu ? jsx('div', {
+        key: 'menu', id, ref: panel, role: 'menu', 'aria-label': 'Profiles',
+        className: 'DynamicBackgrounds-moreMenu DynamicBackgrounds-profilePanel', onKeyDown: menuTasten
+      }, [
+        voruebergehend ? hinweis('rule', `Editing ${aktiv.name}. Your base profile is ${basis.name}.`) : null,
+        ...zeilen,
+        jsx('div', { key: 'sep', role: 'separator', className: 'DynamicBackgrounds-moreSep' }),
+        jsx('button', {
+          key: 'new', role: 'menuitem', type: 'button', tabIndex: -1, 'data-profile-choice': true, 'data-action': 'new',
+          className: 'DynamicBackgrounds-moreItem', disabled: amLimit || speichert,
+          onClick: event => zeige('new', null, event)
+        }, [profilIcon(BAR_ICONS.plus, 'plus'), jsx('span', { key: 'label' }, 'New profile')]),
+        letzter ? hinweis('last', 'The last profile can’t be deleted.') : null,
+        amLimit ? hinweis('limit', '20 of 20 profiles. Delete one to make room.') : null
+      ]) : ansicht ? jsx('div', {
+        key: 'dialog', id, ref: panel, role: 'dialog', 'aria-labelledby': id + '-title',
+        'aria-busy': speichert, className: 'DynamicBackgrounds-moreMenu DynamicBackgrounds-profilePanel profileDialog',
+        onKeyDown: dialogTasten
+      }, [
+        jsx('strong', { key: 'title', id: id + '-title', className: 'DynamicBackgrounds-profileTitle ' + ansicht.art }, [
+        ansicht.art === 'delete' ? profilIcon(PROFIL_ICONS.warn, 'icon', 18) : ansicht.art === 'error' ? profilIcon(PROFIL_ICONS.alert, 'icon', 18) : null,
+        satz
+      ]),
+        form ? jsx('form', {
+          key: ansicht.art, className: 'DynamicBackgrounds-profileForm',
+          onSubmit: event => {
+            event.preventDefault();
+            if (!profilName(name) || nameFehler) return;
+            speichern(
+              () => ansicht.art === 'new' ? neuesProfil(name) : benenneProfilUm(ansicht.profil.uid, name),
+              'Couldn’t save the profile.'
+            );
+          }
+        }, [
+          jsx('input', {
+            key: 'name', 'aria-label': 'Profile name', type: 'text', value: name, maxLength: PROFIL_NAME_MAX,
+            'aria-invalid': !!nameFehler, 'aria-describedby': nameFehler || fehler ? fehlId : undefined,
+            readOnly: speichert, onChange: event => { setName(event.target.value); setFehler(''); }
+          }),
+          nameFehler || fehler ? hinweis('error', nameFehler || fehler, true) : hinweis('note', ansicht.art === 'new'
+            ? `Starts as a copy of ${aktiv.name}.` : 'Rules that use it keep working.'),
+          jsx('div', { key: 'actions', className: 'DynamicBackgrounds-profileActions' }, [
+            knopfText('save', ansicht.art === 'new' ? 'Create' : 'Save', undefined, ' primary', {
+              type: 'submit', disabled: speichert || !profilName(name) || !!nameFehler
+            }),
+            knopfText('cancel', 'Cancel', zurueck)
+          ])
+        ]) : jsx(Fragment, { key: 'actions' }, [
+          ansicht.art === 'error'
+            ? jsx('p', { key: 'note', className: 'DynamicBackgrounds-profileNote', role: 'alert' }, ansicht.reload ? fehler : `${aktiv.name} is still active.`)
+            : fehler ? hinweis('error', fehler, true) : hinweis('note', profilHatRegel(ansicht.profil.uid)
+              ? 'Rules that use this profile will rest. Your images stay.' : 'Your images stay.'),
+          jsx('div', { key: 'buttons', className: 'DynamicBackgrounds-profileActions' }, ansicht.art === 'error' ? [
+            ansicht.reload ? null : knopfText('retry', 'Try again', () => speichern(ansicht.retry, wechselFehler, true), ' primary', { 'data-initial': true }),
+            knopfText('close', 'Close', zurueck, '', { 'data-initial': ansicht.reload || undefined })
+          ] : [
+            knopfText('delete', 'Delete', () => speichern(() => loescheProfil(ansicht.profil.uid), 'Couldn’t delete the profile.'), ' danger'),
+            knopfText('keep', 'Keep', zurueck, '', { 'data-initial': true })
+          ])
+        ])
+      ]) : null
+    ]);
+  }
+  const vollAnzahl = (n, name) => n.toLocaleString('en') + ' ' + name + (n === 1 ? '' : 's');
+  const vollLimitText = (VOLL_MAX / 1024 ** 2).toLocaleString('en') + ' MiB';
+
+  function VollKnopf({ children, action, primary = false, disabled = false, icon, first = false }) {
+    return jsx('button', {
+      type: 'button', className: 'DynamicBackgrounds-fullBtn' + (primary ? ' primary' : ''),
+      onClick: action, disabled, 'data-backup-focus': first ? '' : undefined
+    }, icon ? jsx('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': true }, jsx('path', { d: icon })) : null, children);
+  }
+
+  function VollStatus({ type, title, detail }) {
+    const symbol = { warn: '⚠', bad: '!', good: '✓', info: 'ⓘ' }[type];
+    return jsx('div', { className: 'DynamicBackgrounds-fullStatus ' + type },
+      jsx('span', { 'aria-hidden': true }, symbol),
+      jsx('div', null, jsx('strong', null, title), detail ? jsx('div', null, detail) : null));
+  }
+
+  function VollPaket({ title, detail, thumbs = [], preview }) {
+    const [previewURL, setPreviewURL] = useState(null);
+    useLayoutEffect(() => {
+      if (!preview) return;
+      const url = URL.createObjectURL(preview);
+      setPreviewURL(url);
+      return () => URL.revokeObjectURL(url);
+    }, [preview]);
+    const cards = preview && previewURL ? [previewURL] : thumbs;
+    return jsx('div', { className: 'DynamicBackgrounds-fullPack' },
+      jsx('div', { className: 'DynamicBackgrounds-fullFan' + (cards.length ? '' : ' empty'), 'aria-hidden': true },
+        [0, 1, 2].map(i => jsx('span', { key: i }, cards.length ? jsx('img', { alt: '', src: cards[i % cards.length] }) : null))),
+      jsx('div', null, jsx('b', null, title), jsx('div', null, detail)));
+  }
+
+  function VollFortschritt({ progress, title, checking }) {
+    const { bilder = 0, anzahl, bytes = 0, gesamt } = progress;
+    const ratio = gesamt ? bytes / gesamt : anzahl ? bilder / anzahl : 0;
+    return jsx('div', { className: 'DynamicBackgrounds-fullProgress' },
+      jsx('div', {
+        role: 'progressbar', 'aria-label': title, 'aria-valuemin': 0, 'aria-valuemax': 100,
+        'aria-valuenow': anzahl === undefined ? undefined : Math.round(100 * ratio),
+        className: 'DynamicBackgrounds-fullTrack', style: { '--full-progress': ratio * 100 + '%' }
+      }, jsx('i'), jsx('b')),
+      jsx('div', null,
+        checking ? jsx('span', null, 'Nothing has changed yet') : null,
+        anzahl !== undefined ? jsx('span', null, bilder.toLocaleString('en') + ' of ' + vollAnzahl(anzahl, 'image')) : null,
+        gesamt !== undefined ? jsx('span', null, formatNumber(bytes) + ' of ' + formatNumber(gesamt)) : null));
+  }
+
+  function vollDownload(datei, pruefe) {
+    const url = URL.createObjectURL(datei);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'DynamicBackgrounds-full-backup-' + new Date().toISOString().slice(0, 10) + '.zip';
+    try {
+      document.body.appendChild(a);
+      pruefe();
+      a.click();
+    } finally {
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  }
+
+  function FullBackupDialog({ images, settings, imagesReady, busy, epoche, onClose }) {
+    const [state, setState] = useState({ step: 'overview' });
+    const [progress, setProgress] = useState({});
+    const dialog = useRef(null);
+    const input = useRef(null);
+    const running = useRef(null);
+    const selectionEpoch = useRef(null);
+    const titleId = useId();
+    const privateNow = privacy.verborgen() || privacy.streamerAn();
+    const writing = state.step === 'writing';
+    const stale = state.epoch !== undefined && state.epoch !== epoche;
+    const finished = state.step === 'saved' || state.step === 'done' || state.step === 'reload' || state.step === 'recovery';
+    const step = !writing && !finished && (stale || privateNow) ? 'privacy' : state.step;
+    const ready = imagesReady && !busy && !vollSchreibsperre;
+
+    useLayoutEffect(() => {
+      const element = dialog.current;
+      element.showModal();
+      return () => {
+        running.current?.abort();
+        element.close();
+      };
+    }, []);
+    useLayoutEffect(() => {
+      const element = dialog.current;
+      (element.querySelector('[data-backup-focus]:not(:disabled)') || element.querySelector('button:not(:disabled)') ||
+        element.querySelector('.DynamicBackgrounds-fullHeading'))?.focus();
+    }, [step]);
+    useLayoutEffect(() => {
+      if (step === 'privacy' && state.step !== 'privacy') {
+        running.current?.abort();
+        setState({ step: 'privacy' });
+      }
+    }, [step, state.step]);
+
+    const run = async (phase, epoch, work) => {
+      if (running.current) return;
+      const controller = new AbortController();
+      running.current = controller;
+      const pruefe = () => {
+        controller.signal.throwIfAborted();
+        pruefeVollZugriff(epoch);
+      };
+      let lastPaint = -Infinity;
+      const melde = value => {
+        const now = performance.now();
+        if (now - lastPaint < 80 && value.bilder !== value.anzahl) return;
+        lastPaint = now;
+        if (!controller.signal.aborted) setProgress(value);
+      };
+      setProgress({});
+      setState({ step: phase, epoch });
+      try {
+        pruefe();
+        const next = await work({ pruefe, melde });
+        if (!controller.signal.aborted) setState(next);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        const { code, name } = error;
+        const next = code === 'VOLL_PRIVACY' ? 'privacy'
+          : code === 'VOLL_SIZE' ? (phase === 'saving' ? 'library-size' : 'file-size')
+          : code === 'VOLL_RELOAD' ? 'reload'
+          : vollRecoveryFehlgeschlagen ? 'recovery'
+          : phase === 'writing' && (code === 'ENOSPC' || name === 'QuotaExceededError' || /no space|disk full/i.test(error.message)) ? 'storage'
+          : phase === 'writing' ? 'write-error'
+          : phase === 'checking' ? 'check-error' : 'save-error';
+        setState({ step: next, bytes: error.bytes, plan: next === 'storage' ? state.plan : null });
+      } finally {
+        if (running.current === controller) running.current = null;
+      }
+    };
+
+    const cancel = () => {
+      running.current?.abort();
+      running.current = null;
+      setState({ step: 'overview' });
+    };
+    const close = () => {
+      if (writing) return;
+      running.current?.abort();
+      onClose();
+    };
+    const save = () => run('saving', epoche, async options => {
+      let count = 0;
+      const datei = await exportiereVollsicherung({ ...options, melde: value => {
+        count = value.anzahl;
+        options.melde(value);
+      } });
+      vollDownload(datei, options.pruefe);
+      return { step: 'saved', bytes: datei.size, count };
+    });
+    const choose = () => {
+      selectionEpoch.current = privacy.epoche();
+      input.current.click();
+    };
+    const selected = event => {
+      const file = event.currentTarget.files[0];
+      event.currentTarget.value = '';
+      if (!file) return;
+      return run('checking', selectionEpoch.current, async options => {
+        const plan = await pruefeVollDatei(file, options);
+        if (!plan.stand) {
+          return {
+            step: plan.code === 'VOLL_NEW_FORMAT' ? 'new-format' : plan.code === 'VOLL_SIZE' ? 'file-size' : 'damaged',
+            epoch: plan.epoche, bytes: plan.bytes, detail: plan.fehler
+          };
+        }
+        return { step: plan.leer ? 'confirm' : 'checked', epoch: plan.epoche, plan, modified: file.lastModified };
+      });
+    };
+    const restore = () => run('writing', state.plan.epoche, async ({ melde }) => {
+      const result = await spieleVollsicherungEin(null, { geprueft: state.plan, melde });
+      return result.status === 'restored' ? { step: 'done' } : { step: 'checked', epoch: state.plan.epoche, plan: state.plan };
+    });
+
+    const closeButton = jsx(VollKnopf, { action: close }, 'Close');
+    const chooseButton = jsx(VollKnopf, { action: choose, disabled: !ready, icon: BAR_ICONS.upload }, 'Choose backup');
+    const saveButton = jsx(VollKnopf, { action: save, primary: true, first: true, disabled: !ready, icon: BAR_ICONS.download }, 'Save backup');
+    const cancelButton = jsx(VollKnopf, { action: cancel }, 'Cancel');
+    const line = text => jsx('p', { className: 'DynamicBackgrounds-fullLine' }, text);
+    const status = (type, title, detail) => jsx(VollStatus, { type, title, detail });
+    const actions = (...buttons) => jsx('div', { className: 'DynamicBackgrounds-fullActions' }, ...buttons);
+    const retryFile = jsx(VollKnopf, { action: choose, primary: true, disabled: !ready }, 'Choose another file');
+    const sizeDetail = (bytes, detail) => status('bad', formatNumber(bytes) + ' · limit ' + vollLimitText, detail);
+    const packageInfo = (list, config) => {
+      const categories = new Set([...(config?.categories || []), ...list.map(bildKategorie)]);
+      return categories.size.toLocaleString('en') + (categories.size === 1 ? ' category' : ' categories');
+    };
+    const previewImage = list => list.find(bild => bild.image instanceof Blob && bild.image.size <= 8 * 1024 ** 2)?.image;
+    let title = 'Full backup';
+    let content;
+    switch (step) {
+      case 'overview': {
+        const bytes = images.reduce((total, bild) => total + (bild.image?.size || 0), 0);
+        const minimum = vollMindestgroesse(images);
+        const tooLarge = minimum > VOLL_MAX;
+        const thumbs = images.filter(bild => bild.thumb instanceof Blob).slice(0, 3).map(ensureThumbURL);
+        const card = (name, ...children) => jsx('section', { className: 'DynamicBackgrounds-fullCard' }, jsx('h3', null, name), ...children);
+        content = jsx('div', { className: 'DynamicBackgrounds-fullColumns' },
+          card('Save everything',
+            jsx(VollPaket, { title: formatNumber(bytes), detail: vollAnzahl(images.length, 'image') + ', ' + packageInfo(images, settings), thumbs }),
+            line('Images, categories, profiles, rules, settings and achievements in one ZIP file.'),
+            status('warn', 'Private images are included, unencrypted', 'Anyone who opens the file can see them.'),
+            tooLarge ? sizeDetail(minimum, 'This library is too large. Export single categories as ZIP instead.') : line('Image size before deduplication · Archive limit ' + vollLimitText),
+            tooLarge ? jsx(VollKnopf, { disabled: true }, 'Save backup') : saveButton),
+          card('Restore',
+            jsx(VollPaket, { title: 'Check a file', detail: 'Nothing changes yet' }),
+            line('Restoring works only while the plugin has no images. It replaces settings and achievements.'),
+            images.length ? status('info', 'You have ' + vollAnzahl(images.length, 'image'), 'The file will be checked, not restored.') : null,
+            chooseButton));
+        break;
+      }
+      case 'saving':
+      case 'checking':
+      case 'writing':
+        title = { saving: 'Preparing your backup', checking: 'Checking the file', writing: 'Restoring' }[step];
+        content = jsx(Fragment, null, privateNow || stale ? null : jsx(VollFortschritt, { progress, title, checking: step === 'checking' }),
+          writing ? line('Please leave Discord open.') : actions(cancelButton));
+        break;
+      case 'saved':
+        title = 'Backup handed to the save dialog';
+        content = jsx(Fragment, null, privateNow ? null : status('good', vollAnzahl(state.count, 'image') + ', ' + formatNumber(state.bytes)),
+          line('We can’t see whether the file was saved. Choose it under “Restore” to check it.'),
+          actions(jsx(VollKnopf, { action: choose, primary: true }, 'Check the file'), closeButton));
+        break;
+      case 'confirm': {
+        title = 'Restore this backup?';
+        const { images: restored, settings: config } = state.plan.stand;
+        const modified = Number.isFinite(state.modified) ? ' · File dated ' + new Date(state.modified).toLocaleDateString('en', { dateStyle: 'medium' }) : '';
+        content = jsx(Fragment, null, jsx(VollPaket, {
+          title: vollAnzahl(restored.length, 'image'), detail: packageInfo(restored, config) + modified, preview: previewImage(restored)
+        }),
+          status('warn', 'Settings and achievements are replaced'),
+          actions(cancelButton, jsx(VollKnopf, { action: restore, primary: true, disabled: !ready }, 'Restore')));
+        break;
+      }
+      case 'checked':
+        title = 'This backup is fine';
+        content = jsx(Fragment, null, status('good', vollAnzahl(state.plan.stand.images.length, 'image') + ', nothing missing'),
+          line('Nothing was changed, because this plugin already has images.'), actions(jsx(VollKnopf, { action: close, primary: true }, 'Done')));
+        break;
+      case 'done':
+        title = 'Everything is back';
+        content = jsx(Fragment, null,
+          privateNow ? null : jsx(VollPaket, {
+            title: vollAnzahl(images.length, 'image'), detail: packageInfo(images, settings), preview: previewImage(images)
+          }),
+          status('good', 'Settings and achievements restored'),
+          actions(jsx(VollKnopf, { action: close, primary: true }, 'Show my images')));
+        break;
+      case 'privacy':
+        title = 'Backup stopped';
+        content = jsx(Fragment, null, status('warn', privateNow ? 'Privacy is on' : 'Privacy changed',
+          'Nothing was saved or restored by this operation. Turn off the privacy switch or Streamer Mode to use full backups.'),
+          actions(jsx(VollKnopf, { action: cancel, disabled: privateNow }, 'Back'), closeButton));
+        break;
+      case 'library-size':
+      case 'file-size':
+        title = step === 'library-size' ? 'This library is too large' : 'This backup is too large';
+        content = jsx(Fragment, null, sizeDetail(state.bytes, step === 'library-size' ? 'No file was created. Export single categories as ZIP instead.' : 'Nothing was changed.'),
+          actions(step === 'library-size' ? chooseButton : retryFile, closeButton));
+        break;
+      case 'new-format':
+        title = 'This backup is from a newer version';
+        content = jsx(Fragment, null, status('bad', 'This plugin can’t read it yet', 'Nothing was changed.'),
+          line('Update DynamicBackgrounds, then choose the file again.'), actions(closeButton));
+        break;
+      case 'damaged':
+        title = 'This file is damaged';
+        content = jsx(Fragment, null, status('bad', 'Nothing was changed.', state.detail), actions(retryFile, closeButton));
+        break;
+      case 'storage':
+        title = 'Not enough storage';
+        content = jsx(Fragment, null, status('bad', 'The restore was undone', 'Your plugin is as it was before.'),
+          line('Free disk space and try again.'),
+          actions(jsx(VollKnopf, { action: restore, primary: true }, 'Try again'), closeButton));
+        break;
+      default: {
+        const messages = {
+          reload: ['Backup restored', 'Restart Discord to reload your restored collection.'],
+          recovery: ['Restore recovery needs attention', 'Free disk space if needed and restart Discord.'],
+          'write-error': ['Couldn’t restore the backup', 'The collection and settings are as they were before.'],
+          'check-error': ['Couldn’t check the backup', 'Nothing was changed. Choose the file again to retry.'],
+          'save-error': ['Couldn’t prepare the backup', 'Your collection was not changed.']
+        };
+        const [heading, detail] = messages[step];
+        title = heading;
+        content = jsx(Fragment, null, status('bad', detail), actions(step === 'check-error' ? retryFile : null, closeButton));
+      }
+    }
+
+    return jsx('dialog', {
+      ref: dialog, className: 'DynamicBackgrounds-backup', role: 'dialog', 'aria-modal': true, 'aria-labelledby': titleId,
+      'data-step': step,
+      onCancel: event => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }
+    }, jsx('header', { className: 'DynamicBackgrounds-fullHead' },
+      jsx('h2', { id: titleId, className: 'DynamicBackgrounds-fullHeading', tabIndex: -1 }, title),
+      step === 'overview' ? closeButton : null),
+    jsx('input', { ref: input, type: 'file', accept: '.zip,application/zip', hidden: true, onChange: selected }),
+    step === 'overview' ? content : jsx('div', { className: 'DynamicBackgrounds-fullState' }, content));
+  }
+  function ManagerBody({ frameRef }) {
+    const [images, setImages, imagesReady, saveEdit] = useImageStore();
     const [roheEinstellungen, setSettings] = useSettings();
     const { verborgen, epoche } = usePrivacy();
     const settings = useMemo(() => anzeigeEinstellungen(roheEinstellungen, verborgen), [roheEinstellungen, verborgen]);
@@ -4489,14 +6720,30 @@ module.exports = meta => {
     const categoryInputRef = useRef(null);
 
     const [showExportOverlay, setShowExportOverlay] = useState(false);
+    const [backupOpener, setBackupOpener] = useState(null);
     const [showSettings, setShowSettings] = useState(false);
     const [showTrophies, setShowTrophies] = useState(false);
+    const [showRules, setShowRules] = useState(false);
+    const rulesOpened = useRef(false);
+    const [searchOpen, setSearchOpen] = useState(false);
+    const [search, setSearch] = useState('');
+    const searchRef = useRef(null);
+    const [imageEdit, setImageEdit] = useState(null);
+    const editOpener = useRef(null);
+    const restoreSearchFocus = useRef(false);
     const [moreOffen, setMoreOffen] = useState(false);
     const moreRef = useRef(null);
     const schliesseMore = useCallback(zumKnopf => {
       setMoreOffen(false);
       if (zumKnopf) moreRef.current?.querySelector('button')?.focus();
     }, []);
+    const openFullBackup = opener => {
+      setBackupOpener(opener || moreRef.current?.querySelector('button') || frameRef.current);
+    };
+    const closeFullBackup = () => {
+      setBackupOpener(null);
+      requestAnimationFrame(() => (backupOpener?.isConnected ? backupOpener : frameRef.current)?.focus());
+    };
     const hoverZufall = useRef(new Map());
     const hoverEinstellung = settings.hoverEffect;
     const [zipProgress, setZipProgress] = useState(null);
@@ -4528,6 +6775,68 @@ module.exports = meta => {
       if (settings.selectedCategory) imgs = imgs.filter(img => (img.category || FALLBACK_CATEGORY) === settings.selectedCategory);
       return imgs;
     }, [sichtbar, settings.selectedCategory]);
+    const searchPattern = useMemo(() => bildSuchmuster(search), [search]);
+    const results = useMemo(() => sucheBilder(sichtbar, searchPattern), [sichtbar, searchPattern]);
+    const tileImages = searchOpen ? results : filteredImages;
+    const editedImage = imageEdit && (imageEdit.kind === 'rename' ? tileImages : sichtbar).find(bild => bild.id === imageEdit.id);
+    const restoreEditFocus = useCallback(() => {
+      const opener = editOpener.current;
+      editOpener.current = null;
+      requestAnimationFrame(() => (opener?.isConnected ? opener : searchRef.current || frameRef.current)?.focus({ preventScroll: true }));
+    }, [frameRef]);
+    const closeEdit = useCallback(() => {
+      setImageEdit(null);
+      restoreEditFocus();
+    }, [restoreEditFocus]);
+    const openEdit = useCallback((kind, id, opener) => {
+      const bild = sichtbarRef.current.find(e => e.id === id);
+      if (!bild || privacy.sperre(bildKategorie(bild))) return;
+      backgroundLayer.endPreview();
+      editOpener.current = opener;
+      setImageEdit({ kind, id });
+    }, []);
+    useLayoutEffect(() => {
+      if (imageEdit && (!editedImage || showSettings || showTrophies || showExportOverlay)) closeEdit();
+    }, [imageEdit, editedImage, showSettings, showTrophies, showExportOverlay, closeEdit]);
+
+    const startSearch = useCallback(() => {
+      if (searchRef.current) searchRef.current.focus();
+      else setSearchOpen(true);
+    }, []);
+    const clearSearch = useCallback(() => {
+      setSearch('');
+      searchRef.current?.focus();
+    }, []);
+    const closeSearch = useCallback(() => {
+      restoreSearchFocus.current = true;
+      setSearchOpen(false);
+      setSearch('');
+    }, []);
+    useLayoutEffect(() => {
+      if (searchOpen) searchRef.current?.focus();
+      else if (restoreSearchFocus.current) {
+        restoreSearchFocus.current = false;
+        (frameRef.current?.querySelector('.DynamicBackgrounds-searchToggle') || frameRef.current)?.focus();
+      }
+    }, [searchOpen, frameRef]);
+    useEffect(() => {
+      const keydown = event => {
+        if (event.isComposing || showSettings || showTrophies || showExportOverlay || backupOpener || imageEdit || moreOffen) return;
+        if (event.target?.closest?.('[role="menu"], [role="listbox"], .DynamicBackgrounds-profileWrap') ||
+            document.querySelector('.DynamicBackgrounds-confirm, .DynamicBackgrounds-emberEditor')) return;
+        if (!event.target?.closest || !frameRef.current?.contains(event.target)) return;
+        if (event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey && event.key?.toLowerCase() === 'f' && (searchOpen || sichtbar.length)) {
+          startSearch();
+        } else if (event.key === 'Escape' && searchOpen) {
+          if (search) clearSearch();
+          else closeSearch();
+        } else return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      };
+      window.addEventListener('keydown', keydown, true);
+      return () => window.removeEventListener('keydown', keydown, true);
+    }, [frameRef, showSettings, showTrophies, showExportOverlay, backupOpener, imageEdit, moreOffen, searchOpen, search, sichtbar.length, startSearch, clearSearch, closeSearch]);
     // Der Export nimmt auch Verborgenes mit, sonst wäre das ZIP eine unvollständige Sicherung.
     const exportBilder = useMemo(() => waehleExportBilder(images, settings.selectedCategory), [images, settings.selectedCategory]);
 
@@ -4580,12 +6889,12 @@ module.exports = meta => {
 
     const getImages = useCallback(() => sichtbarRef.current, []);
     const showNextImage = useCallback(() => {
-      const slideshow = runtime.settings.slideshow;
-      const item = waehleNaechstes(diashowBilder(imagesRef.current, slideshow, privacy.sperre), slideshow.shuffle);
-      if (!item) return UI.showToast('No images match the slideshow selection.', { type: 'info' });
-      if (!wechsleBild(item.id)) return;
+      const gewechselt = steuerung.weiter(imagesRef.current);
+      if (gewechselt === null) return UI.showToast('No images match the slideshow selection.', { type: 'info' });
+      if (!gewechselt) return;
+      steuerung.melde('klick');
       erfolge.ereignis('weiter');
-      slideshow.enabled ? slideshowClock.start() : slideshowClock.stop();
+      runtime.settings.slideshow.enabled ? slideshowClock.start() : slideshowClock.stop();
     }, []);
 
     const sortedCategories = useMemo(() => [...(settings.categories || [])].sort(vergleicheKategorien), [settings.categories]);
@@ -4595,8 +6904,8 @@ module.exports = meta => {
       if ((alt?.category || FALLBACK_CATEGORY) !== category) erfolge.ereignis('verschoben');
     }, [setImages]);
 
-    const openTileMenu = useCallback((e, item) => openImageMenu(e, item, { categories: sortedCategories, onCategoryChange: handleCategoryChange, getImages }),
-      [sortedCategories, handleCategoryChange, getImages]);
+    const openTileMenu = useCallback((e, item) => openImageMenu(e, item, { categories: sortedCategories, onCategoryChange: handleCategoryChange, getImages, openEdit }),
+      [sortedCategories, handleCategoryChange, getImages, openEdit]);
 
     const handleAddCategory = useCallback(() => {
       if (newCategoryName.trim() && !roheEinstellungen.categories.includes(newCategoryName.trim())) {
@@ -4621,6 +6930,7 @@ module.exports = meta => {
 
       setImages(prev => prev.map(img => img.category === categoryToDelete ? { ...img, category: FALLBACK_CATEGORY } : img));
       setSettings(prev => kategorieEntfernt(prev, categoryToDelete));
+      filtereProfilKategorien(c => c !== categoryToDelete);
     }, [images, setImages, setSettings]);
 
     const handleDownloadImage = useCallback(async (img) => {
@@ -4754,7 +7064,8 @@ module.exports = meta => {
     uploadRef.current = upload;
 
     const handleImportZip = async () => {
-      if (importProgress !== null) return;
+      const epoche = vollImportEpoche;
+      if (importProgress !== null || vollImportBlockiert(epoche)) return;
       let files;
       try {
         files = await DiscordNative.fileManager.openFiles({
@@ -4765,7 +7076,7 @@ module.exports = meta => {
         console.error('ZIP import failed:', error);
         return UI.showToast('Could not open the file dialog: ' + error.message, { type: 'error' });
       }
-      if (!files?.length || !files[0].data) return;
+      if (!files?.length || !files[0].data || vollImportBlockiert(epoche)) return;
 
       try {
         setImportProgress(0);
@@ -4780,7 +7091,8 @@ module.exports = meta => {
         }
         if (!candidates.length) return UI.showToast('The ZIP file contains no images', { type: 'info' });
 
-        const known = images.map(i => ({ category: i.category || FALLBACK_CATEGORY, size: i.image?.size, origSize: i.origSize, origName: i.origName }));
+        const known = [...imagesRef.current];
+        const importedHashes = new Map();
         let imported = 0, skipped = 0, failed = 0;
         for (let n = 0; n < candidates.length; n++) {
           const { entry, base, category } = candidates[n];
@@ -4788,15 +7100,20 @@ module.exports = meta => {
             const data = await entry.read();
             const type = detectImageType(data);
             if (!type) { failed++; continue; }
-            const duplicate = known.some(k => k.category === category && (k.origSize === data.length || k.size === data.length) && (!k.origName || k.origName === base));
-            if (duplicate) { skipped++; continue; }
-            const ok = await upload.addFile(new File([data], base, { type }), { category, origName: base, origSize: data.length, herkunft: 'zip' });
-            if (ok) { imported++; known.push({ category, origSize: data.length, origName: base }); } else failed++;
+            const file = new File([data], base, { type });
+            const hash = await bildHash(file);
+            if (!importedHashes.has(category)) importedHashes.set(category, new Set());
+            const hashes = importedHashes.get(category);
+            if (hashes.has(hash) || await istZipDublette(known, category, hash, file.size, base)) { skipped++; continue; }
+            if (vollImportBlockiert(epoche)) return;
+            const ok = await upload.addFile(file, { category, origName: base, origSize: data.length, origHash: hash, herkunft: 'zip' });
+            if (ok) { imported++; hashes.add(hash); } else failed++;
           } catch (error) {
             console.error('Could not import ' + entry.name + ':', error);
             failed++;
+          } finally {
+            setImportProgress((n + 1) / candidates.length);
           }
-          setImportProgress((n + 1) / candidates.length);
         }
         UI.showToast(`Imported ${imported} image${imported === 1 ? '' : 's'}, skipped ${skipped} already present` + (failed ? `, ${failed} failed` : ''), { type: failed ? 'warning' : 'success' });
         if (imported) erfolge.sicherung('import');
@@ -4840,7 +7157,7 @@ module.exports = meta => {
       let tiefe = 0;
       const relevant = e => {
         const t = e.dataTransfer?.types;
-        return !!t && (t.includes('Files') || t.includes('text/uri-list')) && !inner.querySelector('.DynamicBackgrounds-imageWrapper.dragging');
+        return !!t && (t.includes('Files') || t.includes('text/uri-list')) && !inner.querySelector('.DynamicBackgrounds-imageWrapper.dragging, .DynamicBackgrounds-backup');
       };
       const onEnter = e => { if (!relevant(e)) return; e.preventDefault(); tiefe++; setDragging(true); };
       const onOver = e => { if (!relevant(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; };
@@ -4848,7 +7165,7 @@ module.exports = meta => {
       const onMove = () => { if (tiefe) { tiefe = 0; setDragging(false); } };
       const onDrop = e => { if (!relevant(e)) return; e.preventDefault(); tiefe = 0; setDragging(false); uploadRef.current.takeDrop(e); };
       const onPaste = e => {
-        if (e.target?.closest?.('input, textarea, [contenteditable="true"]')) return;
+        if (e.target?.closest?.('input, textarea, [contenteditable="true"], .DynamicBackgrounds-backup')) return;
         e.preventDefault();
         uploadRef.current.takePaste(e);
       };
@@ -4963,9 +7280,16 @@ module.exports = meta => {
     const emptyHint = runtime.settings.enableDrop
       ? 'Drop images anywhere in this window or paste them'
       : 'Paste images or use the add button';
-    const emptyView = !imagesReady ? null
+    const emptyView = !imagesReady ? null : searchOpen
+      ? (!results.length ? jsx(EmptyState, {
+        key: 'no-match', title: search.trim() ? `No match for “${search.trim()}”` : 'No images to show',
+        hint: 'Search looks at image names and categories.', onClear: clearSearch
+      }) : null)
       : (!settings.selectedCategory && !sichtbar.length)
-        ? jsx(EmptyState, { key: 'empty', title: 'No backgrounds yet', hint: emptyHint, onAdd: upload.openDialog })
+        ? jsx(EmptyState, {
+          key: 'empty', title: images.length ? 'No backgrounds yet' : 'Your stage is empty', hint: emptyHint,
+          onAdd: upload.openDialog, onFullBackup: !images.length ? openFullBackup : null
+        })
         : (settings.selectedCategory && !filteredImages.length)
           ? jsx(EmptyState, { key: 'empty-category', title: 'This category is empty', hint: emptyHint, onAdd: upload.openDialog })
           : null;
@@ -4979,9 +7303,11 @@ module.exports = meta => {
           onToggleRun: () => setzeEinstellung('slideshow', 'enabled', !runtime.settings.slideshow?.enabled),
           onToggleShuffle: () => setzeEinstellung('slideshow', 'shuffle', !runtime.settings.slideshow?.shuffle)
         }),
+        runtime.profile ? jsx(ProfilePicker, { key: 'profile' }) : null,
         waveKey ? jsx(ColorWave, { key: 'wave' + waveKey, onDone: () => setWaveKey(k => (k === waveKey ? 0 : k)) }) : null,
         showSettings ? jsx(SettingsView, { key: 'settingsView', categories: allCategories, onBack: () => setShowSettings(false) })
-          : showTrophies ? jsx(TrophyView, { key: 'trophyView', onBack: () => setShowTrophies(false) }) : jsx('div', {
+          : showTrophies ? jsx(TrophyView, { key: 'trophyView', onBack: () => setShowTrophies(false) })
+          : showRules ? jsx(RulesView, { key: 'rulesView', images, categories: allCategories, onBack: () => setShowRules(false) }) : jsx('div', {
           ref: contentRef,
           className: contentClassName(),
           children: [
@@ -4989,31 +7315,36 @@ module.exports = meta => {
               key: 'toolbar',
               className: 'DynamicBackgrounds-toolbar',
               children: [
-                jsx(SegmentSwitch, {
-                  key: 'seg',
-                  label: 'Images used by the slideshow',
-                  value: !!settings.slideshow?.favoritesOnly,
-                  onChange: next => setzeEinstellung('slideshow', 'favoritesOnly', next),
-                  options: [
-                    { value: false, label: 'All images', tooltip: 'Slideshow uses all images' },
-                    { value: true, label: 'Favorites', icon: BAR_ICONS.star, tooltip: 'Slideshow uses favorites only' }
-                  ]
-                }),
-
-                jsx(CategoryQuickButton, {
-                  key: 'cats',
-                  categories: allCategories,
-                  value: diashowKategorien(settings.slideshow),
-                  onChange: arr => {
-                    const verdeckt = verborgen ? diashowKategorien(runtime.settings.slideshow).filter(c => istPrivateKategorie(runtime.settings, c)) : [];
-                    setzeKategorienFilter(arr.length ? [...verdeckt, ...arr] : []);
-                  },
-                }),
+                searchOpen ? jsx(ImageSearch, { key: 'search', searchRef, search, setSearch, clearSearch, closeSearch, gridRef }) : [
+                  jsx(SegmentSwitch, {
+                    key: 'seg',
+                    label: 'Images used by the slideshow',
+                    value: !!settings.slideshow?.favoritesOnly,
+                    onChange: next => setzeEinstellung('slideshow', 'favoritesOnly', next),
+                    options: [
+                      { value: false, label: 'All images', tooltip: 'Slideshow uses all images' },
+                      { value: true, label: 'Favorites', icon: BAR_ICONS.star, tooltip: 'Slideshow uses favorites only' }
+                    ]
+                  }),
+                  jsx(CategoryQuickButton, {
+                    key: 'cats',
+                    categories: allCategories,
+                    value: diashowKategorien(settings.slideshow),
+                    onChange: arr => {
+                      const verdeckt = verborgen ? diashowKategorien(runtime.settings.slideshow).filter(c => istPrivateKategorie(runtime.settings, c)) : [];
+                      setzeKategorienFilter(arr.length ? [...verdeckt, ...arr] : []);
+                    },
+                  })
+                ],
 
                 jsx('div', {
                   key: 'end',
                   className: 'DynamicBackgrounds-toolEnd',
                   children: [
+                    !searchOpen && sichtbar.length ? jsx(BarButton, {
+                      key: 'search-toggle', className: 'DynamicBackgrounds-searchToggle', label: 'Search images', path: BAR_ICONS.search,
+                      'aria-keyshortcuts': 'Control+F', onClick: startSearch
+                    }) : null,
                     jsx(BarButton, {
                       key: 'add',
                       className: 'primary',
@@ -5043,6 +7374,7 @@ module.exports = meta => {
                             { label: 'New category', icon: BAR_ICONS.newFolder, action: () => setShowCategoryInput(s => !s) },
                             { label: 'Export ZIP', icon: BAR_ICONS.download, action: () => setShowExportOverlay(true) },
                             { label: 'Import ZIP', icon: BAR_ICONS.upload, action: handleImportZip },
+                            { label: 'Full backup…', icon: BAR_ICONS.restore, action: () => openFullBackup() },
                             {
                               label: 'Restore backup',
                               icon: BAR_ICONS.restore,
@@ -5111,7 +7443,7 @@ module.exports = meta => {
               'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(importProgress * 100),
               children: jsx('div', { className: 'DynamicBackgrounds-exportProgressFill', style: { transform: 'scaleX(' + importProgress + ')' } })
             }) : null,
-            settings.selectedCategory ? jsx('div', {
+            !searchOpen && settings.selectedCategory ? jsx('div', {
               key: 'categoryBar',
               className: 'DynamicBackgrounds-categoryBar',
               'data-open': settings.selectedCategory,
@@ -5181,15 +7513,24 @@ module.exports = meta => {
                 })
               ]
             }) : null,
+                searchOpen ? jsx('div', {
+                  key: 'matches', role: 'status', className: 'DynamicBackgrounds-searchInfo' + (results.length ? '' : ' empty'),
+                  children: [jsx('b', { key: 'count' }, `${results.length} ${results.length === 1 ? 'match' : 'matches'}`), ' in all categories']
+                }) : null,
                 jsx('div', {
                   ref: gridRef,
                   className: gridClassName(),
-                  children: [emptyView, (settings.selectedCategory ? filteredImages.map((e, i) => jsx(ImageTile, {
+                  children: [emptyView, (searchOpen || settings.selectedCategory ? tileImages.map(e => jsx(ImageTile, {
                     key: e.id,
                     item: e,
                     isCurrent: e.id === currentId,
                     setImages,
-                    onMenu: openTileMenu
+                    onMenu: openTileMenu,
+                    searching: searchOpen,
+                    searchPattern,
+                    renaming: imageEdit?.kind === 'rename' && e === editedImage,
+                    closeEdit,
+                    saveEdit
                   })) : allCategories.map(cat => {
                       const items = groupedByCategory[cat] || [];
                       const previews = items;
@@ -5271,11 +7612,18 @@ module.exports = meta => {
                           ]
                         })]
                     })
-                  })), settings.selectedCategory && !filteredImages.length ? null : addTile]
+                  })), searchOpen || (settings.selectedCategory && !filteredImages.length) ? null : addTile]
                 }),
+                imagesReady ? jsx(WhyLine, {
+                  key: 'why', images, sichtbar, settings, autoFocus: rulesOpened.current,
+                  onRules: () => { rulesOpened.current = true; setShowRules(true); }
+                }) : null,
                 jsx(DropOverlay, { key: 'drop', active: dragging, category: settings.selectedCategory || FALLBACK_CATEGORY })
           ]
         }),
+        imageEdit?.kind === 'focus' && editedImage ? jsx(ImageFocusEditor, {
+          key: 'focus-' + editedImage.id, item: editedImage, settings, closeEdit, saveEdit
+        }) : null,
         showExportOverlay ?
         jsx('div', {
           className: 'DynamicBackgrounds-exportOverlay',
@@ -5334,6 +7682,10 @@ module.exports = meta => {
               }))
             })
           ]
+        }) : null,
+        backupOpener ? jsx(FullBackupDialog, {
+          key: 'full-backup', images, settings: roheEinstellungen, imagesReady,
+          busy: importProgress !== null || restoringRef.current, epoche, onClose: closeFullBackup
         }) : null
       ]
     })
@@ -5392,11 +7744,11 @@ module.exports = meta => {
   async function imageMenuCopy(item, isHidden) {
     if (isHidden()) return;
     try {
-      const extension = (await bildEndung(item.image)).toLowerCase();
-      if (extension === 'gif') {
-        UI.showToast('Animated GIFs cannot be copied', { type: 'info' });
+      if (await istAnimiertesBild(item.image)) {
+        UI.showToast('Animated images cannot be copied', { type: 'info' });
         return;
       }
+      const extension = (await bildEndung(item.image)).toLowerCase();
       const keep = ['png', 'jpg', 'jpeg'].includes(extension);
       const bytes = await imageMenuBytes(keep ? item.image : await imageMenuToPng(item.image));
       if (isHidden()) return;
@@ -5422,9 +7774,9 @@ module.exports = meta => {
     }
   }
 
-  function imageMenuFileEntries(item, isHidden) {
+  function imageMenuFileEntries(item, isHidden, animiert) {
     const entries = [];
-    if (item.image.type !== 'image/gif') {
+    if (!animiert) {
       entries.push({ label: 'Copy image', action: () => imageMenuCopy(item, isHidden) });
     }
     entries.push({ label: 'Save image', action: () => imageMenuSave(item, isHidden) });
@@ -5458,33 +7810,34 @@ module.exports = meta => {
     event.preventDefault();
     event.stopPropagation();
     const isHidden = () => imageMenuIsHidden(match.item.category);
-    ContextMenu.open(event, ContextMenu.buildMenu(imageMenuFileEntries(match.item, isHidden)));
+    ContextMenu.open(event, ContextMenu.buildMenu(imageMenuFileEntries(match.item, isHidden, match.animiert)));
   }
 
   async function imageMenuView(id, getImages, isHidden) {
     if (isHidden()) return;
     try {
-      const images = getImages();
-      const sizes = [];
-      for (const image of images) sizes.push(await imageMenuSize(image));
+      const entries = [];
+      for (const item of getImages()) {
+        if (imageMenuIsHidden(item.category)) continue;
+        const [size, animiert] = await Promise.all([imageMenuSize(item), istAnimiertesBild(item.image)]);
+        entries.push({ item, size, animiert });
+      }
       if (isHidden()) return;
 
-      const shown = images
-        .map((item, index) => ({ item, size: sizes[index] }))
-        .filter(({ item }) => !imageMenuIsHidden(item.category));
+      const shown = entries.filter(({ item }) => !imageMenuIsHidden(item.category));
       const startingIndex = shown.findIndex(({ item }) => item.id === id);
       if (startingIndex < 0) return;
       for (const entry of shown) entry.url = ensureObjectURL(entry.item);
 
       await runtime.lazyCarousel({
-        items: shown.map(({ item, size, url }) => ({
+        items: shown.map(({ item, size, animiert, url }) => ({
           contentType: item.image.type,
           height: size.height,
           original: '',
           sourceMetadata: {
             identifier: { filename: imageMenuFileName(item), size: item.image.size, type: 'attachment' },
           },
-          srcIsAnimated: item.image.type === 'image/gif',
+          srcIsAnimated: animiert,
           type: 'IMAGE',
           url,
           width: size.width,
@@ -5500,9 +7853,21 @@ module.exports = meta => {
     }
   }
 
-  function openImageMenu(event, item, { categories, onCategoryChange, getImages }) {
-    event.preventDefault?.();
+  let imageMenuRequest = 0;
+
+  async function openImageMenu(event, item, { categories, onCategoryChange, getImages, openEdit }) {
+    const request = ++imageMenuRequest;
+    const { type, target, currentTarget, pageX, pageY, clientX, clientY, screenX, screenY } = event;
+    const menuEvent = {
+      type, target, currentTarget, pageX, pageY, clientX, clientY, screenX, screenY,
+      preventDefault: event.preventDefault.bind(event),
+      stopPropagation: event.stopPropagation.bind(event),
+    };
+    const manager = currentTarget.closest('.DynamicBackgrounds-popoutInner');
+    menuEvent.preventDefault();
+    menuEvent.stopPropagation();
     let category = item.category || FALLBACK_CATEGORY;
+    let animiert;
     const isHidden = () => imageMenuIsHidden(category);
 
     async function choose(name) {
@@ -5514,15 +7879,23 @@ module.exports = meta => {
         return;
       }
       category = name;
-      // Erst später neu öffnen, weil Discord sonst noch den laufenden Klick verarbeitet.
+      // Discord schliesst das alte Menue nach der Auswahl, und die Kachel kann verschwinden.
       setTimeout(() => {
-        ContextMenu.close();
-        show();
+        if (!manager?.isConnected) return;
+        show({ ...menuEvent, target: manager, currentTarget: manager });
       }, 50);
     }
 
-    function show() {
-      const entries = [];
+    function show(anchorEvent) {
+      if (request !== imageMenuRequest || !anchorEvent.currentTarget.isConnected || isHidden()) return;
+      const edit = kind => () => {
+        if (!isHidden() && manager?.isConnected) openEdit(kind, item.id, currentTarget);
+      };
+      const entries = [
+        { label: 'Rename…', action: edit('rename') },
+        { label: 'Focus and dimming…', action: edit('focus') },
+        { type: 'separator' },
+      ];
       if (runtime.lazyCarousel) {
         entries.push({ label: 'View image', action: () => imageMenuView(item.id, getImages, isHidden) });
       }
@@ -5533,7 +7906,7 @@ module.exports = meta => {
             if (!isHidden()) emberEditor.oeffne({ ...item, category });
           },
         },
-        ...imageMenuFileEntries(item, isHidden),
+        ...imageMenuFileEntries(item, isHidden, animiert),
         { type: 'separator' },
         {
           type: 'submenu',
@@ -5546,10 +7919,19 @@ module.exports = meta => {
           })),
         },
       );
-      ContextMenu.open(event, ContextMenu.buildMenu(entries));
+      try {
+        ContextMenu.open(anchorEvent, ContextMenu.buildMenu(entries));
+      } catch (error) {
+        imageMenuFail('Could not open image menu', error);
+      }
     }
 
-    show();
+    try {
+      animiert = await istAnimiertesBild(item.image);
+      show(menuEvent);
+    } catch (error) {
+      imageMenuFail('Could not open image menu', error);
+    }
   }
 
   const imagePills = (bild) => {
@@ -5561,7 +7943,7 @@ module.exports = meta => {
     ].filter(Boolean);
   };
 
-  function EmptyState({ title, hint, onAdd }) {
+  function EmptyState({ title, hint, onAdd, onClear, onFullBackup }) {
     return jsx('div', {
       className: 'DynamicBackgrounds-empty',
       children: [
@@ -5569,13 +7951,18 @@ module.exports = meta => {
           jsx('span', { key: 'a' }), jsx('span', { key: 'b' }), jsx('span', { key: 'c' })),
         jsx('div', { key: 'title', className: 'DynamicBackgrounds-emptyTitle' }, title),
         jsx('div', { key: 'hint', className: 'DynamicBackgrounds-emptyHint' }, hint),
-        jsx('button', {
-          key: 'add', type: 'button', className: 'DynamicBackgrounds-emptyButton', onClick: onAdd,
-          children: [
-            jsx('svg', { key: 'i', width: 18, height: 18, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true' }, jsx('path', { d: BAR_ICONS.plus })),
-            jsx('span', { key: 't' }, 'Add images')
-          ]
-        })
+        jsx('div', { key: 'actions', className: 'DynamicBackgrounds-emptyActions' },
+          jsx('button', {
+            type: 'button', className: onClear ? 'DynamicBackgrounds-confirmCancel' : 'DynamicBackgrounds-emptyButton', onClick: onClear || onAdd,
+            children: onClear ? 'Clear search' : [
+              jsx('svg', { key: 'i', width: 18, height: 18, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true' }, jsx('path', { d: BAR_ICONS.plus })),
+              jsx('span', { key: 't' }, 'Add images')
+            ]
+          }),
+          onFullBackup ? jsx('button', {
+            type: 'button', className: 'DynamicBackgrounds-fullBtn',
+            onClick: event => onFullBackup(event.currentTarget)
+          }, 'Restore a full backup') : null)
       ]
     });
   }
@@ -5588,7 +7975,7 @@ module.exports = meta => {
     };
     const start = () => {
       cancel();
-      previewTimer.current = setTimeout(() => backgroundLayer.previewImage?.(item.src, item.category || FALLBACK_CATEGORY), 450);
+      previewTimer.current = setTimeout(() => backgroundLayer.previewImage?.(item.src, item.category || FALLBACK_CATEGORY, item), 450);
     };
     const stop = () => {
       cancel();
@@ -5641,7 +8028,7 @@ module.exports = meta => {
     const finish = () => {
       if (done) return;
       done = true;
-      try { watchReflow(el.parentElement, el); } catch (err) { }
+      try { watchReflow(el.parentElement.parentElement, el.parentElement); } catch (err) { }
       fertig();
     };
     if (!el || prefersReducedMotion()) return finish();
@@ -5673,9 +8060,266 @@ module.exports = meta => {
     }, 0);
   }
 
+  function imageEditIcon(path, size = 16) {
+    return jsx('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true' }, jsx('path', { d: path }));
+  }
+
+  function markImageMatch(text, pattern) {
+    return !pattern ? text : text.split(pattern).map((part, i) => i % 2
+      ? jsx('mark', { key: i, className: 'DynamicBackgrounds-hit' }, part) : part);
+  }
+
+  function ImageSearch({ searchRef, search, setSearch, clearSearch, closeSearch, gridRef }) {
+    return jsx('div', { className: 'DynamicBackgrounds-searchBox', role: 'search' }, [
+      jsx(Fragment, { key: 'icon' }, imageEditIcon(BAR_ICONS.search)),
+      jsx('input', {
+        key: 'input', ref: searchRef, type: 'text', 'aria-label': 'Search images', placeholder: 'Search images…',
+        value: search, onChange: e => setSearch(e.target.value),
+        onKeyDown: e => {
+          if (e.key !== 'ArrowDown' || e.nativeEvent.isComposing) return;
+          const first = gridRef.current?.querySelector('.DynamicBackgrounds-imageWrapper');
+          if (!first) return;
+          e.preventDefault();
+          e.stopPropagation();
+          first.focus();
+        }
+      }),
+      jsx('button', {
+        key: 'clear', type: 'button', className: 'DynamicBackgrounds-searchClose',
+        'aria-label': search ? 'Clear search' : 'Close search', onClick: search ? clearSearch : closeSearch
+      }, imageEditIcon(CLOSE_PATH))
+    ]);
+  }
+
+  function useImageEditSave(item, saveEdit, closeEdit) {
+    const pending = useRef(false);
+    const mounted = useRef(false);
+    const [busy, setBusy] = useState(false);
+    const [failed, setFailed] = useState(false);
+    useLayoutEffect(() => {
+      mounted.current = true;
+      return () => { mounted.current = false; };
+    }, []);
+    const save = async changes => {
+      if (pending.current) return;
+      pending.current = true;
+      setBusy(true);
+      setFailed(false);
+      try {
+        await saveEdit(item, changes);
+        if (mounted.current) closeEdit();
+      } catch (error) {
+        console.error('[DynamicBackgrounds] Could not update the image:', error);
+        if (mounted.current) setFailed(true);
+      } finally {
+        pending.current = false;
+        if (mounted.current) setBusy(false);
+      }
+    };
+    return { busy, failed, save, reset: () => setFailed(false) };
+  }
+
+  function ImageRename({ item, saveEdit, closeEdit }) {
+    const [name, setName] = useState(() => bildName(item));
+    const input = useRef(null);
+    const note = useId();
+    const { busy, failed, save, reset } = useImageEditSave(item, saveEdit, closeEdit);
+    const extra = name.length - BILD_TITEL_MAX;
+    useLayoutEffect(() => {
+      input.current.focus();
+      input.current.select();
+    }, []);
+    useEffect(() => {
+      const onEscape = event => {
+        if (event.key !== 'Escape' || event.isComposing || event.target?.closest?.('[role="menu"]') ||
+            document.querySelector('.DynamicBackgrounds-confirm, .DynamicBackgrounds-emberEditor')) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (!busy) closeEdit();
+      };
+      window.addEventListener('keydown', onEscape, true);
+      return () => window.removeEventListener('keydown', onEscape, true);
+    }, [busy, closeEdit]);
+
+    return jsx('form', {
+      className: 'DynamicBackgrounds-rename', 'aria-label': 'Rename image',
+      onSubmit: event => {
+        event.preventDefault();
+        if (extra <= 0) save({ titel: name.trim() === bildOriginalname(item) ? '' : name });
+      }
+    }, [
+      jsx('input', {
+        key: 'name', ref: input, type: 'text', 'aria-label': 'Image name', 'aria-describedby': note,
+        'aria-invalid': extra > 0, className: 'DynamicBackgrounds-textInput' + (extra > 0 ? ' bad' : ''),
+        value: name, readOnly: busy, onChange: event => { reset(); setName(event.target.value); },
+        onKeyDown: event => { if (event.key === 'Enter' && event.nativeEvent.isComposing) event.preventDefault(); }
+      }),
+      jsx('p', {
+        key: 'note', id: note, role: 'status', className: 'DynamicBackgrounds-fieldNote' + (extra > 0 || failed ? ' bad' : '')
+      }, extra > 0 ? (extra === 1 ? 'One character too long.' : extra + ' characters too long.')
+        : failed ? 'Not saved. The old name stays.' : 'Leave empty to use the file name.'),
+      jsx('div', { key: 'buttons', className: 'DynamicBackgrounds-confirmButtons' }, [
+        jsx('button', { key: 'save', type: 'submit', className: 'DynamicBackgrounds-save', disabled: busy || extra > 0 },
+          busy ? 'Saving…' : failed ? 'Try again' : 'Save'),
+        jsx('button', { key: 'cancel', type: 'button', className: 'DynamicBackgrounds-confirmCancel', disabled: busy, onClick: closeEdit }, 'Cancel')
+      ]),
+      name.length >= 100 ? jsx('span', { key: 'count', className: 'DynamicBackgrounds-renameCount' }, name.length + ' / ' + BILD_TITEL_MAX) : null
+    ]);
+  }
+
+  function ImageFocusEditor({ item, settings, closeEdit, saveEdit }) {
+    const dialog = useRef(null), cancel = useRef(null), stage = useRef(null);
+    const titleId = useId(), hintId = useId();
+    const [load, setLoad] = useState({ status: 'loading' });
+    const [attempt, retry] = useState(0);
+    const [draft, setDraft] = useState(() => ({ fokusX: item.fokusX, fokusY: item.fokusY, dunkel: item.dunkel }));
+    const [brightness, setBrightness] = useState(item.hell);
+    const { busy, failed, save, reset } = useImageEditSave(item, saveEdit, closeEdit);
+    const autoDimming = settings.adjustment?.autoDimming === true;
+    const general = bildWerte(null, settings);
+    const values = bildWerte({ ...draft, hell: brightness }, settings);
+    const ownFocus = imBereich(draft.fokusX, 100) || imBereich(draft.fokusY, 100);
+    const ownDimming = imBereich(draft.dunkel, 1);
+    const percent = value => Math.round(value * 100) + ' %';
+
+    useLayoutEffect(() => {
+      const element = dialog.current;
+      element.showModal();
+      cancel.current.focus();
+      return () => element.close();
+    }, []);
+    useEffect(() => {
+      let active = true;
+      let url;
+      setLoad({ status: 'loading' });
+      (async () => {
+        try {
+          url = URL.createObjectURL(item.image);
+          const image = new Image();
+          image.src = url;
+          await image.decode();
+          if (!image.naturalWidth || !image.naturalHeight) throw new Error('Empty image.');
+          if (active) setLoad({ status: 'ready', url, width: image.naturalWidth, height: image.naturalHeight });
+        } catch (error) {
+          if (active) setLoad({ status: 'error' });
+        }
+      })();
+      return () => { active = false; if (url) URL.revokeObjectURL(url); };
+    }, [item.image, attempt]);
+    useEffect(() => {
+      if (load.status === 'ready' && document.activeElement === cancel.current) stage.current?.focus();
+    }, [load.status]);
+    useEffect(() => {
+      if (!autoDimming || load.status !== 'ready' || imBereich(item.hell, 1)) return;
+      let active = true;
+      bildHelligkeit(item.image).then(value => { if (active) setBrightness(value); })
+        .catch(error => console.warn('[DynamicBackgrounds] Could not measure the image brightness:', error));
+      return () => { active = false; };
+    }, [item.image, item.hell, load.status, autoDimming]);
+
+    const update = changes => {
+      reset();
+      setDraft(prev => ({ ...prev, ...changes }));
+    };
+    const moveHeart = (x, y) => update({ fokusX: begrenzeZahl(x, 0, 100, 50), fokusY: begrenzeZahl(y, 0, 100, 50) });
+    const point = e => {
+      const box = e.currentTarget.getBoundingClientRect();
+      if (!box.width || !box.height || (e.detail === 0 && !e.clientX && !e.clientY)) return;
+      const click = { x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height };
+      const match = punktImBild(click, load, box, values.x, values.y);
+      moveHeart(match.x * 100, match.y * 100);
+    };
+    const arrows = e => {
+      const step = e.shiftKey ? 10 : 1;
+      const offset = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+      if (!offset) return;
+      e.preventDefault();
+      e.stopPropagation();
+      moveHeart(values.x + offset[0], values.y + offset[1]);
+    };
+    const button = (key, label, onClick, options = {}) => jsx('button', {
+      key, type: 'button', className: 'DynamicBackgrounds-editButton' + (options.className || ''),
+      disabled: options.disabled || busy, 'aria-label': options.ariaLabel, ref: options.ref, onClick
+    }, label);
+    const heading = (label, value, own, onClick) => jsx('div', { key: 'heading', className: 'DynamicBackgrounds-valueTop' }, [
+      jsx('strong', { key: 'label' }, label),
+      jsx('span', { key: 'value' }, own ? value : 'General · ' + value),
+      button('reset', '↶  Use general', onClick, { className: ' small', ariaLabel: 'Use general ' + label.toLowerCase(), disabled: !own })
+    ]);
+    const cut = (label, ratio) => jsx('div', { key: label, className: 'DynamicBackgrounds-cutWrap', style: { '--ratio': ratio } }, [
+      jsx('div', {
+        key: 'preview', className: 'DynamicBackgrounds-cut', 'aria-hidden': 'true',
+        style: { backgroundImage: `url("${load.url}")`, backgroundPosition: `${values.x}% ${values.y}%` }
+      }, ['rail', 'line', 'composer'].map(key => jsx('i', { key, className: key }))),
+      jsx('div', { key: 'label', className: 'DynamicBackgrounds-cutName' }, label)
+    ]);
+    const ready = load.status === 'ready';
+    const unreadable = load.status === 'error';
+    return jsx('dialog', {
+      ref: dialog, className: 'DynamicBackgrounds-focusEditor', 'aria-labelledby': titleId,
+      onCancel: e => { e.preventDefault(); if (!busy) closeEdit(); },
+      onKeyDown: e => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!busy) closeEdit();
+      },
+      style: { '--dim': values.dunkel }
+    }, [
+      jsx('header', { key: 'head', className: 'DynamicBackgrounds-focusHead' }, [
+        jsx('h2', { key: 'title', id: titleId }, 'Focus and dimming'),
+        jsx('span', { key: 'name', title: bildName(item) }, bildName(item))
+      ]),
+      ready ? jsx('div', { key: 'layout', className: 'DynamicBackgrounds-focusLayout' }, [
+        jsx('button', {
+          key: 'stage', ref: stage, type: 'button', className: 'DynamicBackgrounds-focusStage',
+          'aria-label': 'Focus point: ' + percent(values.x / 100) + ' across, ' + percent(values.y / 100) + ' down',
+          'aria-describedby': hintId, onClick: point, onKeyDown: arrows, disabled: busy,
+          style: { '--ratio': load.width / load.height }
+        }, [
+          jsx('img', { key: 'img', src: load.url, alt: '', draggable: false }),
+          jsx('span', {
+            key: 'point', className: 'DynamicBackgrounds-focusPoint', 'aria-hidden': 'true',
+            style: { left: values.x + '%', top: values.y + '%' }
+          }, imageEditIcon(HEART_PATH, 30))
+        ]),
+        jsx('aside', { key: 'side', className: 'DynamicBackgrounds-focusSide' }, [
+          jsx('h3', { key: 'title' }, 'How Discord will crop it'),
+          cut('Ultrawide window', 3),
+          jsx('div', { key: 'cuts', className: 'DynamicBackgrounds-cuts' }, [cut('Normal window', 1.6), cut('Narrow window', 0.72)]),
+          jsx('div', { key: 'focus', className: 'DynamicBackgrounds-valueCard' }, [
+            heading('Focus', percent(values.x / 100) + ' · ' + percent(values.y / 100), ownFocus, () => update({ fokusX: undefined, fokusY: undefined })),
+            jsx('p', { key: 'hint', id: hintId, className: 'DynamicBackgrounds-fieldNote' }, 'Click on what must stay visible, or move the heart with the arrow keys.')
+          ]),
+          jsx('div', { key: 'dimming', className: 'DynamicBackgrounds-valueCard' }, [
+            heading('Dimming', percent(values.dunkel), ownDimming, () => update({ dunkel: undefined })),
+            jsx('input', {
+              key: 'range', type: 'range', className: 'DynamicBackgrounds-range', 'aria-label': 'Dimming',
+              'aria-valuetext': percent(values.dunkel), min: 0, max: 100, step: 1, value: Math.round(values.dunkel * 100),
+              disabled: busy, style: { '--fill': values.dunkel * 100 + '%' },
+              onChange: e => update({ dunkel: Number(e.target.value) / 100 })
+            }),
+            jsx('p', { key: 'hint', className: 'DynamicBackgrounds-fieldNote' },
+              'General setting: ' + percent(general.dunkel) + (autoDimming ? ' and automatic dimming.' : '.'))
+          ])
+        ])
+      ]) : jsx('div', { key: 'placeholder', className: 'DynamicBackgrounds-focusPlaceholder' + (unreadable ? ' bad' : '') },
+        imageEditIcon(unreadable ? TILE_WARNING_PATH : BAR_ICONS.addImage, 28)),
+      jsx('footer', { key: 'footer', className: 'DynamicBackgrounds-focusBar' }, [
+        jsx('span', { key: 'status', role: failed || unreadable ? 'alert' : 'status', className: 'DynamicBackgrounds-fieldNote' + (failed || unreadable ? ' bad' : '') },
+          unreadable ? 'This image can’t be opened. Its focus and dimming stay as they were.'
+          : failed ? 'Couldn’t save the focus. Your settings are still here. Discord shows the old version.'
+          : ready ? 'Only this image changes. The preview is live, Discord follows when you save.' : 'Loading image…'),
+        button('cancel', unreadable ? 'Close' : 'Cancel', closeEdit, { ref: cancel }),
+        button('save', unreadable || failed ? 'Try again' : busy ? 'Saving…' : 'Save',
+          unreadable ? () => { setLoad({ status: 'loading' }); retry(n => n + 1); } : () => save(draft),
+          { className: ' primary', disabled: !ready && !unreadable })
+      ])
+    ]);
+  }
   const TILE_WARNING_PATH = 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z';
 
-  const ImageTile = memo(function ImageTile({ item, isCurrent, setImages, onMenu }) {
+  const ImageTile = memo(function ImageTile({ item, isCurrent, setImages, onMenu, searching, searchPattern, renaming, closeEdit, saveEdit }) {
     const [ready] = useState(() => Boolean(item._thumbObjectURL));
     const [url, setUrl] = useState(() => ensureThumbURL(item));
     const [status, setStatus] = useState(() => (!url ? 'error' : ready ? 'loaded' : 'loading'));
@@ -5689,6 +8333,8 @@ module.exports = meta => {
 
     const preview = useHoverPreview(item);
     const sorting = useTileSorting(item, setImages);
+    const sortable = !searching && !renaming && !confirming;
+    const name = bildName(item), original = bildOriginalname(item), category = bildKategorie(item);
     const incomplete = !item.width || !item.height;
 
     useEffect(() => {
@@ -5759,7 +8405,7 @@ module.exports = meta => {
     const switchToThis = () => {
       if (confirming) return;
       preview.cancel();
-      wechsleBild(item.id);
+      if (wechsleBild(item.id)) steuerung.melde('klick');
     };
 
     const toggleFavorite = (event) => {
@@ -5799,30 +8445,34 @@ module.exports = meta => {
       sorting.over && 'drag-over',
     ].filter(Boolean).join(' ');
 
-    return jsx(runtime.nativeUI.FocusRing, null, jsx('div', {
-      ...sorting.handlers,
+    const tile = jsx(runtime.nativeUI.FocusRing, { key: 'tile' }, jsx('div', {
+      ...(sortable ? sorting.handlers : null),
       ref: tileRef,
       className,
       'data-img-id': item.id,
       tabIndex: 0,
       role: 'button',
-      'aria-label': `Image ${item.id}, ${isCurrent ? 'current background' : 'not the current background'}`,
-      draggable: !confirming,
+      'aria-label': [name, searching && category, isCurrent && 'current background'].filter(Boolean).join(', '),
+      draggable: sortable,
       onClick: (event) => {
-        if (!event.target.closest('button, [role="alertdialog"]')) switchToThis();
+        if (!renaming && !event.target.closest('button, [role="alertdialog"]')) switchToThis();
       },
       onKeyDown: (event) => {
-        if (event.key === 'Enter' && !event.repeat && event.target === event.currentTarget) switchToThis();
+        if (!renaming && event.key === 'Enter' && !event.repeat && event.target === event.currentTarget) switchToThis();
       },
-      onContextMenu: (event) => onMenu(event, item),
+      onContextMenu: (event) => {
+        if (renaming || confirming) return;
+        preview.stop();
+        return onMenu(event, item);
+      },
       onMouseEnter: () => {
-        if (!confirming) preview.start();
+        if (!confirming && !renaming) preview.start();
       },
       onMouseLeave: (event) => {
         preview.stop();
         tileTilt.onMouseLeave(event);
       },
-      onMouseMove: (event) => tileTilt.onMouseMove(event),
+      onMouseMove: (event) => { if (!renaming) tileTilt.onMouseMove(event); },
     },
     status !== 'error' && url ? jsx('img', {
       key: url,
@@ -5841,6 +8491,10 @@ module.exports = meta => {
     jsx('div', { key: 'data', className: 'DynamicBackgrounds-imageData' },
       imagePills(item).map((text, index) => jsx('span', { key: index }, text))),
     isCurrent ? jsx('div', { key: 'now', className: 'DynamicBackgrounds-nowBadge' }, 'Now') : null,
+    imBereich(item.fokusX, 100) || imBereich(item.fokusY, 100) || imBereich(item.dunkel, 1)
+      ? jsx('span', { key: 'own', className: 'DynamicBackgrounds-ownMark' },
+        imageEditIcon(HEART_PATH, 12), imBereich(item.fokusX, 100) || imBereich(item.fokusY, 100) ? 'Own focus' : 'Own dimming') : null,
+    renaming ? jsx(ImageRename, { key: 'rename', item, saveEdit, closeEdit }) : null,
     jsx(IconButton, {
       key: 'favorite',
       label: item.favorite ? 'Remove favorite' : 'Mark as favorite',
@@ -5873,6 +8527,15 @@ module.exports = meta => {
             if (!removingRef.current) closeConfirm();
           },
         }, 'Cancel'))) : null));
+    const originalMatch = searchPattern && original !== name && searchPattern.test(original) && !searchPattern.test(name);
+    return jsx('div', { className: 'DynamicBackgrounds-figure' }, [
+      tile,
+      jsx('div', { key: 'caption', className: 'DynamicBackgrounds-figureName' }, [
+        jsx('b', { key: 'name', title: name }, markImageMatch(name, searchPattern)),
+        searching ? jsx('span', { key: 'category', title: category }, markImageMatch(category, searchPattern)) : null
+      ]),
+      originalMatch ? jsx('span', { key: 'original', className: 'DynamicBackgrounds-figureOriginal', title: original }, markImageMatch(original, searchPattern)) : null
+    ]);
   });
 
   function merkeAuswahl(id) {
@@ -5917,20 +8580,31 @@ module.exports = meta => {
 
   async function importImage(blob, optionen = {}) {
     const { herkunft, ...extra } = optionen;
-    if (!(blob instanceof Blob)) return false;
+    const epoche = vollImportEpoche;
+    if (vollImportBlockiert(epoche) || !(blob instanceof Blob)) return false;
     const optimized = await optimizeNewUpload(blob, blob.name);
+    if (optimized !== blob && !extra.origHash) extra.origHash = await bildHash(blob);
     const thumb = await makeThumb(optimized);
     const url = URL.createObjectURL(optimized);
     const mass = await messeBild(url);
-    if (!mass) { URL.revokeObjectURL(url); return false; }
+    if (!mass || vollImportBlockiert(epoche)) { URL.revokeObjectURL(url); return false; }
     const offen = !!offenerManager;
-    const felder = { image: optimized, thumb, width: mass.width, height: mass.height, selected: false, src: offen ? url : null, category: FALLBACK_CATEGORY, ...extra };
+    const felder = { image: optimized, thumb, width: mass.width, height: mass.height, selected: false, src: offen ? url : null, category: FALLBACK_CATEGORY, ...extra, uid: neueBildUid() };
     if (offen) felder._bgObjectURL = url; else URL.revokeObjectURL(url);
     // Die id erst im Updater vergeben, damit gleichzeitige Aufnahmen verschiedene bekommen.
     const angenommen = sammlungAendern(prev => [...prev, { ...felder, id: Math.max(naechsteId(prev), speicher.naechsteNachGeloeschten()), order: naechsteReihenfolge(prev) }]);
     if (!angenommen && offen) URL.revokeObjectURL(url);
     if (angenommen) erfolge.hinzugefuegt(herkunft);
     return angenommen;
+  }
+
+  async function istZipDublette(images, category, hash, size, name) {
+    for (const item of images) {
+      if ((item.category || FALLBACK_CATEGORY) !== category) continue;
+      if (item.origHash === hash || (!item.origHash && item.origSize === size && item.origName === name)) return true;
+      if (item.image?.size === size && await bildHash(item.image) === hash) return true;
+    }
+    return false;
   }
 
   function reportRejected(names, single, several) {
@@ -5984,19 +8658,23 @@ module.exports = meta => {
     }), [currentCategory]);
 
     const enqueue = useCallback(job => {
+      const epoche = vollImportEpoche;
+      if (vollImportBlockiert(epoche)) return Promise.resolve();
       queue.current = queue.current
-        .then(job)
+        .then(() => { if (!vollImportBlockiert(epoche)) return job(epoche); })
         .catch(error => console.error("[DynamicBackgrounds] Adding images failed", error));
       return queue.current;
     }, []);
 
-    const receive = useCallback(async (entries, angaben) => {
+    const receive = useCallback(async (entries, angaben, epoche) => {
       const notImages = [];
       const unreadable = [];
       for (const { name, open } of entries) {
         try {
           const file = await open();
-          if (!await istBilddatei(file)) notImages.push(name);
+          const istBild = await istBilddatei(file);
+          if (vollImportBlockiert(epoche)) return;
+          if (!istBild) notImages.push(name);
           else if (!await addFile(file, angaben)) unreadable.push(name);
         } catch (error) {
           console.error(`[DynamicBackgrounds] Could not read ${name}`, error);
@@ -6009,10 +8687,12 @@ module.exports = meta => {
 
     const receiveFiles = useCallback((files, angaben) => {
       const entries = files.map(file => ({ name: file.name, open: () => file }));
-      return enqueue(() => receive(entries, angaben));
+      return enqueue(epoche => receive(entries, angaben, epoche));
     }, [enqueue, receive]);
 
     const openDialog = useCallback(async () => {
+      const epoche = vollImportEpoche;
+      if (vollImportBlockiert(epoche)) return;
       let picked;
       try {
         picked = await DiscordNative.fileManager.openFiles({
@@ -6024,11 +8704,12 @@ module.exports = meta => {
         UI.showToast("Could not open the file dialog.", { type: "error" });
         return;
       }
+      if (vollImportBlockiert(epoche)) return;
       const entries = picked.map(({ filename, data }) => {
         const name = filename.split(/[\\/]/).pop();
         return { name, open: () => fileFromBytes(new Blob([data]), name) };
       });
-      return enqueue(() => receive(entries));
+      return enqueue(aktuell => receive(entries, undefined, aktuell));
     }, [enqueue, receive]);
 
     const takeDrop = useCallback(event => {
@@ -6039,9 +8720,9 @@ module.exports = meta => {
 
       const address = droppedAddress(transfer);
       if (!address) return;
-      return enqueue(async () => {
+      return enqueue(async epoche => {
         const file = await downloadImage(address);
-        if (file) await receive([{ name: file.name, open: () => file }], { herkunft: "drop" });
+        if (file) await receive([{ name: file.name, open: () => file }], { herkunft: "drop" }, epoche);
       });
     }, [enqueue, receive, receiveFiles]);
 
@@ -6057,6 +8738,7 @@ module.exports = meta => {
   }
 
   const BAR_ICONS = {
+    search: 'M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
     plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z',
     addImage: 'M19 7v2.99s-1.99.01-2 0V7h-3s.01-1.99 0-2h3V2h2v3h3v2zm-3 4V8h-3V5H5c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-8zM5 19l3-4 2 3 3-4 4 5z',
     back: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z',
@@ -6489,7 +9171,7 @@ module.exports = meta => {
           console.warn('[DynamicBackgrounds] Toolbar button not added: header bar module not found.');
           return;
         }
-        this.unpatch = Patcher.before(meta.slug, headerModule, key, (thisArg, args) => this.insert(args));
+        this.unpatch = Patcher.before(meta.slug + '-toolbar', headerModule, key, (thisArg, args) => this.insert(args));
       } catch (error) {
         console.error('[DynamicBackgrounds] Toolbar button not added: header bar lookup failed.', error);
         return;
@@ -6730,7 +9412,7 @@ module.exports = meta => {
       section("slideshow", "Slideshow",
         switchRow("slideshow", "enabled", "Enable slideshow", "Change the background automatically."),
         e(SettingsIntervalRow, { interval: slideshow.interval, disabled: !slideshow.enabled }),
-        switchRow("slideshow", "shuffle", "Shuffle", "Show images in random order.", !slideshow.enabled),
+        switchRow("slideshow", "shuffle", "Shuffle", "Show each image once per shuffle round.", !slideshow.enabled),
         e(SettingsCategoryRow, { settings, disabled: !slideshow.enabled })
       ),
       section("appearance", "Manager and theme",
@@ -6745,7 +9427,7 @@ module.exports = meta => {
           "Places the manager window in front of Discord's own drop area so you can drag images into it."),
         switchRow(null, "overwriteCSS", "Override theme variable",
           "Gives another theme's background variable the current image. Without a matching variable the theme stays as it is."),
-        switchRow(null, "addContextMenu", "Context menu entry", "Adds an entry to Discord's context menu.")
+        switchRow(null, "addContextMenu", "Context menu entry", "Adds entries to Discord's image and server menus.")
       ),
       section("data", "Data", e(SettingsDeleteRow)),
       e(HelpSection, { settings })
@@ -6799,6 +9481,16 @@ module.exports = meta => {
         jsx('button', {
           key: 'open', type: 'button', className: 'DynamicBackgrounds-filterChip', onClick: () => showPatchNotes()
         }, 'Show')
+      ]),
+      jsx('div', { key: 'support', className: 'DynamicBackgrounds-row' }, [
+        jsx('div', { key: 't', className: 'DynamicBackgrounds-rowText' }, [
+          jsx('span', { key: 'l', className: 'DynamicBackgrounds-rowLabel' }, 'Support Lewdelle'),
+          jsx('span', { key: 'n', className: 'DynamicBackgrounds-rowNote' }, 'The plugin is free. A tip on Ko-fi is welcome.')
+        ]),
+        jsx('a', {
+          key: 'kofi', href: 'https://ko-fi.com/lewdelle', target: '_blank', rel: 'noreferrer',
+          className: 'DynamicBackgrounds-btn primary'
+        }, [profilIcon(HEART_PATH, 'heart'), jsx('span', { key: 't' }, 'Support on Ko-fi')])
       ])
     ]);
   }
@@ -7173,6 +9865,662 @@ module.exports = meta => {
 
   const symbol = (pfad, groesse, key) => jsx('svg', { key, className: 'DynamicBackgrounds-miniIcon', width: groesse, height: groesse, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true' }, jsx('path', { d: pfad }));
 
+  const REGEL_ICONS = {
+    chat: 'M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z',
+    info: 'M12 2a10 10 0 100 20 10 10 0 000-20zm1 15h-2v-6h2zm0-8h-2V7h2z',
+    warn: 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z',
+    image: 'M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3 3.5-4.5 4.5 6H5z',
+    sliders: 'M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z'
+  };
+  const ZEIT_VORSCHLAEGE = ['07:00', '18:00', '21:00', '23:00', '12:00'];
+  const ZIEL_ARTEN = { profil: 'Profile', kategorie: 'Category', bild: 'Image' };
+
+  const regelIcon = (d, key, size = 16) => profilIcon(d, key, size);
+  // The safety state "hidden" without private categories hides nothing.
+  const privatGreift = verborgen => verborgen && !!runtime.settings.privateCategories?.length;
+
+  function zielName(ziel, bilder) {
+    if (ziel.art === 'profil') return runtime.profile.liste.find(p => p.uid === ziel.ref)?.name || '';
+    if (ziel.art === 'kategorie') return ziel.ref;
+    const bild = bilder.find(b => b.uid === ziel.ref);
+    return bild ? bildName(bild) : '';
+  }
+
+  function useRegelStand(images) {
+    const [, setN] = useState(0);
+    useEffect(() => steuerung.abonniere(() => setN(n => n + 1)), []);
+    return { regeln: steuerung.regeln(), ...steuerung.stand(images) };
+  }
+
+  function WhyLine({ images, sichtbar, settings, autoFocus, onRules }) {
+    const { verborgen } = usePrivacy();
+    const { regeln, angewandt, geklickt, jetzt, wartet } = useRegelStand(images);
+    const knopf = useRef(null);
+    useEffect(() => { if (autoFocus) knopf.current?.focus(); }, []);
+    const slideshow = settings.slideshow || {};
+    const aendert = slideshow.enabled || (regeln.zeit.an && regeln.zeit.liste.length > 0)
+      || (regeln.server.an && Object.keys(regeln.server.liste).length > 0);
+    const gewaehlt = ['heart', HEART_PATH, 'You picked it', aendert ? 'until the next change' : ''];
+
+    let zeile;
+    if (!sichtbar.length) zeile = ['image', REGEL_ICONS.image, 'No images yet', ''];
+    else if (privatGreift(verborgen)) zeile = ['lock', BAR_ICONS.lock, 'Privacy is on', ''];
+    else if (wartet) zeile = ['pause', HEAD_ICONS.pause, 'Waiting: ' + (jetzt.ziel ? zielName(jetzt.ziel, images) : 'your usual setup'), 'starts when you close this window'];
+    else if (geklickt) zeile = gewaehlt;
+    else if (angewandt?.art === 'server') {
+      const name = serverInfo(angewandt.grund.serverId)?.name || 'This server';
+      zeile = ['chat', REGEL_ICONS.chat, name, 'server rule: ' + zielName(angewandt.ziel, images)];
+    } else if (angewandt?.art === 'zeit') {
+      const { ab, bis } = (jetzt.schluessel === angewandt.schluessel ? jetzt : angewandt).grund;
+      zeile = ['clock', PROFIL_ICONS.clock, zielName(angewandt.ziel, images), `since ${ab}` + (bis ? `, until ${bis}` : '')];
+    } else if (slideshow.enabled) {
+      const filter = diashowKategorien(slideshow);
+      const pool = slideshow.favoritesOnly ? 'Favorites'
+        : filter.length === 1 ? filter[0]
+        : filter.length ? `${filter.length} categories` : 'All images';
+      zeile = ['play', HEAD_ICONS.play, 'Slideshow', `${pool}, every ${formatInterval(slideshow.interval)}`];
+    } else zeile = gewaehlt;
+
+    const [art, icon, stark, rest] = zeile;
+    return jsx('div', { className: 'DynamicBackgrounds-why', 'data-why': art }, [
+      regelIcon(icon, 'i'),
+      jsx('span', { key: 'l', className: 'DynamicBackgrounds-whyLabel' }, 'Why this image'),
+      jsx('span', { key: 't', className: 'DynamicBackgrounds-whyText', title: rest ? `${stark} ${rest}` : stark }, [
+        stark, rest ? jsx('span', { key: 'r' }, ' ' + rest) : null
+      ]),
+      jsx('button', { key: 'b', ref: knopf, type: 'button', className: 'DynamicBackgrounds-btn small', onClick: onRules }, 'Rules')
+    ]);
+  }
+
+  function DayRibbon({ liste, images, jetzt }) {
+    const uhr = new Date();
+    const minute = uhr.getHours() * 60 + uhr.getMinutes();
+    const kontext = { bilder: images, profile: runtime.profile, gesperrt: privacy.sperre };
+    const teile = liste.map((regel, i) => ({ regel, von: minutenVon(regel.ab), bis: i + 1 < liste.length ? minutenVon(liste[i + 1].ab) : 1440 }));
+    if (teile[0].von > 0) teile.unshift({ regel: liste[liste.length - 1], von: 0, bis: teile[0].von });
+
+    return jsx('div', { className: 'DynamicBackgrounds-day', 'aria-hidden': 'true' }, [
+      jsx('div', { key: 'now', className: 'DynamicBackgrounds-dayNow', style: { left: (minute / 14.4) + '%' } },
+        String(uhr.getHours()).padStart(2, '0') + ':' + String(uhr.getMinutes()).padStart(2, '0')),
+      jsx('div', { key: 'track', className: 'DynamicBackgrounds-dayTrack' }, teile.map(({ regel, von, bis }) => {
+        const zustand = zielZustand(regel.ziel, kontext);
+        const aktiv = jetzt.art === 'zeit' && jetzt.grund.ab === regel.ab && minute >= von && minute < bis;
+        return jsx('div', {
+          key: von,
+          className: 'DynamicBackgrounds-daySeg' + (aktiv ? ' on' : '') + (zustand === 'ok' ? '' : ' rest'),
+          style: { flex: `${bis - von} 1 0` }
+        }, jsx('span', null, zustand === 'ok' ? zielName(regel.ziel, images) : zustand === 'verborgen' ? 'Hidden' : 'Resting'));
+      })),
+      jsx('div', { key: 'ticks', className: 'DynamicBackgrounds-dayTicks' },
+        ['00:00', '06:00', '12:00', '18:00', '24:00'].map(t => jsx('span', { key: t }, t)))
+    ]);
+  }
+
+  function speicherFehler(titel, text, erneut, zurueck, zurueckText) {
+    return jsx('div', { key: 'fail', className: 'DynamicBackgrounds-saveFail' }, [
+      jsx('div', { key: 's', className: 'DynamicBackgrounds-status bad', role: 'alert' }, [
+        regelIcon(PROFIL_ICONS.alert, 'i', 18),
+        jsx('div', { key: 't' }, [jsx('b', { key: 'b' }, titel), jsx('span', { key: 's' }, text)])
+      ]),
+      jsx('div', { key: 'k', className: 'DynamicBackgrounds-buttons' }, [
+        jsx('button', { key: 'a', type: 'button', className: 'DynamicBackgrounds-btn primary small', onClick: erneut }, 'Try again'),
+        jsx('button', { key: 'b', type: 'button', className: 'DynamicBackgrounds-btn small', onClick: zurueck }, zurueckText)
+      ])
+    ]);
+  }
+
+  function RuleRow({ regel, images, aktiv, belegt, fehlschlag, onZeit, onZiel, onRemove }) {
+    const [text, setText] = useState(regel.ab);
+    const [fehler, setFehler] = useState('');
+    useEffect(() => { setText(regel.ab); setFehler(''); }, [regel.ab]);
+    const zustand = zielZustand(regel.ziel, { bilder: images, profile: runtime.profile, gesperrt: privacy.sperre });
+    const art = regel.ziel.art;
+
+    const uebernimm = () => {
+      const ab = leseUhrzeit(text);
+      if (!ab) return setFehler('Enter a time like 07:30.');
+      setText(ab);
+      if (ab !== regel.ab && belegt.includes(ab)) return setFehler(`${ab} is already used. Pick another time.`);
+      setFehler('');
+      if (ab !== regel.ab) onZeit(ab);
+    };
+
+    return jsx('div', { className: 'DynamicBackgrounds-rule' }, [
+      jsx('input', {
+        key: 'zeit', type: 'text', 'aria-label': 'From', inputMode: 'numeric', maxLength: 5, value: text,
+        'aria-invalid': !!fehler,
+        className: 'DynamicBackgrounds-textInput DynamicBackgrounds-timeInput' + (fehler ? ' bad' : ''),
+        onChange: e => setText(e.target.value),
+        onBlur: uebernimm,
+        onKeyDown: e => { if (e.key === 'Enter') uebernimm(); }
+      }),
+      jsx('span', { key: 'arrow', className: 'DynamicBackgrounds-arrow' }, regelIcon(BAR_ICONS.chevronRight, 'i', 20)),
+      jsx(ZielKnopf, { key: 'ziel', ziel: regel.ziel, images, zustand, aktiv, satz: `From ${regel.ab} show`, onClick: onZiel }),
+      entfernKnopf(onRemove),
+      fehler ? jsx('p', { key: 'f', className: 'DynamicBackgrounds-fieldNote bad', role: 'alert' }, fehler)
+        : zustand !== 'ok' ? ruheNotiz(ruheGrund(regel.ziel, zustand)) : null,
+      fehlschlag
+    ]);
+  }
+
+  const ruheGrund = (ziel, zustand) => zustand === 'verborgen' ? 'Resting. Its target is hidden by privacy.'
+    : ziel.art === 'profil' ? 'Resting. The profile was deleted.'
+    : ziel.art === 'bild' ? 'Resting. The image was deleted.' : 'Resting. The category has no images.';
+  const ruheNotiz = text => jsx('p', { key: 'r', className: 'DynamicBackgrounds-fieldNote' }, [regelIcon(HEAD_ICONS.pause, 'i', 12), ' ' + text]);
+  const entfernKnopf = onClick => jsx('button', {
+    key: 'weg', type: 'button', className: 'DynamicBackgrounds-rowTool', 'aria-label': 'Remove rule', title: 'Remove rule', onClick
+  }, regelIcon(BAR_ICONS.trash, 'i', 18));
+
+  function ZielKnopf({ ziel, images, zustand, ruht, aktiv, satz, onClick }) {
+    const art = ziel.art;
+    let bild = null;
+    if (zustand === 'ok' && art !== 'profil') {
+      bild = art === 'bild' ? images.find(b => b.uid === ziel.ref) : images.find(b => bildKategorie(b) === ziel.ref);
+    }
+    const name = zustand === 'ok' ? zielName(ziel, images) : zustand === 'verborgen' ? 'Hidden right now' : 'Choose a new target';
+    return jsx('button', {
+      type: 'button', onClick,
+      className: 'DynamicBackgrounds-target' + (zustand !== 'ok' || ruht ? ' rest' : aktiv ? ' on' : ''),
+      'aria-label': `${satz} ${name}, ${ZIEL_ARTEN[art]}. Change target`
+    }, [
+      jsx('i', { key: 'i', style: bild ? { backgroundImage: `url("${ensureThumbURL(bild)}")` } : undefined },
+        bild ? null : regelIcon(art === 'profil' ? REGEL_ICONS.sliders : REGEL_ICONS.image, 'i', 18)),
+      jsx('b', { key: 'b', title: name }, name),
+      zustand === 'verborgen' ? null : jsx('span', { key: 'k' }, ZIEL_ARTEN[art]),
+      aktiv && zustand === 'ok' ? jsx('em', { key: 'n', className: 'DynamicBackgrounds-tag' }, [regelIcon(HEART_PATH, 'h', 11), 'Now']) : null,
+      regelIcon(BAR_ICONS.chevron, 'c', 18)
+    ]);
+  }
+
+  function TargetPicker({ titel, ziel, start = 'profil', eigenstaendig, images, categories, onPick, onClose }) {
+    const [art, setArt] = useState(ziel?.art || start);
+    const [suche, setSuche] = useState('');
+    const [fehler, setFehler] = useState('');
+    const [wartet, setWartet] = useState(false);
+    usePrivacy();
+    const dialog = useRef(null);
+    useEffect(() => {
+      const d = dialog.current;
+      if (d && !d.open) d.showModal();
+      d?.querySelector('input')?.focus();
+    }, []);
+
+    const sichtbar = images.filter(b => !privacy.sperre(bildKategorie(b)));
+    const passt = (...texte) => !suche.trim() || texte.some(t => t.toLowerCase().includes(suche.trim().toLowerCase()));
+    const eintraege = art === 'profil'
+      ? runtime.profile.liste.filter(p => passt(p.name)).map(p => ({ ref: p.uid, name: p.name, klein: 'Profile' }))
+      : art === 'kategorie'
+        ? categories.filter(c => !privacy.sperre(c) && passt(c)).flatMap(c => {
+          const inhalt = sichtbar.filter(b => bildKategorie(b) === c);
+          return inhalt.length ? [{ ref: c, name: c, klein: inhalt.length === 1 ? '1 image' : `${inhalt.length} images`, bild: inhalt[0] }] : [];
+        })
+        : sichtbar.filter(b => passt(bildName(b), bildKategorie(b))).map(b => ({ ref: b.uid, id: b.id, name: bildName(b), klein: bildKategorie(b), bild: b }));
+
+    const waehle = async eintrag => {
+      if (wartet) return;
+      let ref = eintrag.ref;
+      if (art === 'bild' && !ref) {
+        setWartet(true);
+        try {
+          ref = await speicher.sichereUid(eintrag.bild);
+        } catch (error) {
+          console.error('[DynamicBackgrounds] Could not assign an image identifier:', error);
+        }
+        setWartet(false);
+        if (!ref) return setFehler('Couldn’t use this image. Try again.');
+      }
+      onPick({ art, ref });
+    };
+
+    return jsx('dialog', {
+      ref: dialog,
+      className: 'DynamicBackgrounds-backup DynamicBackgrounds-picker' + (eigenstaendig ? ' standalone' : ''),
+      'aria-label': titel,
+      // Keeps Discord from acting on keys typed into the dialog.
+      onKeyDown: eigenstaendig ? e => e.stopPropagation() : undefined,
+      onCancel: e => { e.preventDefault(); onClose(); }
+    }, [
+      jsx('div', { key: 'head', className: 'DynamicBackgrounds-fullHead' }, [
+        jsx('h2', { key: 'h' }, titel),
+        jsx('button', { key: 'x', type: 'button', className: 'DynamicBackgrounds-btn small', onClick: onClose }, 'Cancel')
+      ]),
+      jsx('div', { key: 'bar', className: 'DynamicBackgrounds-pickerBar' }, [
+        jsx(SegmentSwitch, {
+          key: 'seg', label: 'Kind of target', value: art, onChange: setArt,
+          options: [
+            { value: 'profil', label: 'Profile', tooltip: 'Start a profile' },
+            { value: 'kategorie', label: 'Category', tooltip: 'Show a category' },
+            { value: 'bild', label: 'Image', tooltip: 'Show one image' }
+          ]
+        }),
+        jsx('div', { key: 's', className: 'DynamicBackgrounds-searchBox', role: 'search' }, [
+          regelIcon(BAR_ICONS.search, 'i'),
+          jsx('input', {
+            key: 'f', type: 'text', 'aria-label': 'Search images and categories', placeholder: 'Search images and categories',
+            value: suche, onChange: e => setSuche(e.target.value)
+          }),
+          suche ? jsx('button', {
+            key: 'c', type: 'button', className: 'DynamicBackgrounds-searchClose', 'aria-label': 'Close search', onClick: () => setSuche('')
+          }, '×') : null
+        ])
+      ]),
+      fehler ? jsx('p', { key: 'e', className: 'DynamicBackgrounds-fieldNote bad DynamicBackgrounds-pickerNote', role: 'alert' }, fehler) : null,
+      jsx('div', { key: 'grid', className: 'DynamicBackgrounds-pickGrid' }, eintraege.length ? eintraege.map(e => {
+        const an = ziel?.art === art && ziel.ref === e.ref;
+        return jsx('button', {
+          key: art + (e.id ?? e.ref), type: 'button', className: 'DynamicBackgrounds-pick', 'aria-pressed': an, onClick: () => waehle(e)
+        }, [
+          jsx('span', { key: 'w', className: 'DynamicBackgrounds-imageWrapper' + (an ? ' selected' : '') },
+            e.bild ? jsx('img', { className: 'DynamicBackgrounds-image', src: ensureThumbURL(e.bild), alt: '', loading: 'lazy' })
+              : regelIcon(REGEL_ICONS.sliders, 'i', 28)),
+          jsx('span', { key: 'n', className: 'DynamicBackgrounds-figureName' }, [
+            jsx('b', { key: 'b', title: e.name }, e.name), jsx('span', { key: 's' }, e.klein)
+          ])
+        ]);
+      }) : jsx('p', { className: 'DynamicBackgrounds-sectionHint DynamicBackgrounds-pickNone' }, suche ? 'No matches.' : 'Nothing to show yet.'))
+    ]);
+  }
+
+  function RulesView({ images, categories, onBack }) {
+    const { verborgen } = usePrivacy();
+    const { regeln, jetzt } = useRegelStand(images);
+    const [wahl, setWahl] = useState(null);
+    const [fehlschlag, setFehlschlag] = useState(null);
+    const zurueck = useRef(null), oeffner = useRef(null);
+    const wahlOffen = useRef(false);
+    wahlOffen.current = !!wahl;
+    const { an, liste } = regeln.zeit;
+
+    useEffect(() => { zurueck.current?.focus(); }, []);
+    useEffect(() => {
+      const onKey = e => {
+        if (e.key !== 'Escape' || wahlOffen.current) return;
+        e.stopPropagation();
+        onBack();
+      };
+      document.addEventListener('keydown', onKey);
+      return () => document.removeEventListener('keydown', onKey);
+    }, [onBack]);
+
+    const speichere = (zeit, ab) => {
+      const ok = steuerung.speichere({ ...steuerung.regeln(), zeit });
+      setFehlschlag(ok ? null : { zeit, ab });
+    };
+    const speichereServer = server => {
+      const ok = steuerung.speichere({ ...steuerung.regeln(), server });
+      setFehlschlag(ok ? null : { server });
+    };
+    const oeffneWahl = neu => {
+      oeffner.current = document.activeElement;
+      setWahl(neu);
+    };
+    const schliesseWahl = () => {
+      setWahl(null);
+      requestAnimationFrame(() => (oeffner.current?.isConnected ? oeffner.current : zurueck.current)?.focus());
+    };
+    const fuegeHinzu = () => oeffneWahl({ ab: ZEIT_VORSCHLAEGE.find(ab => !liste.some(r => r.ab === ab)), neu: true });
+    const waehle = ziel => {
+      if (wahl.server) {
+        speichereServer(mitServerZiel(steuerung.regeln().server, wahl.server.id, ziel));
+        return schliesseWahl();
+      }
+      const aktuell = steuerung.regeln().zeit;
+      const neueListe = wahl.neu
+        ? [...aktuell.liste, { ab: wahl.ab, ziel }]
+        : aktuell.liste.map(r => r.ab === wahl.ab ? { ab: r.ab, ziel } : r);
+      speichere({ an: aktuell.liste.length ? aktuell.an : true, liste: neueListe });
+      schliesseWahl();
+    };
+
+    const bestimmt = privatGreift(verborgen) ? 'Privacy' : jetzt.art === 'server' ? 'Server' : jetzt.art === 'zeit' ? 'Clock time' : 'Slideshow';
+    const plus = text => [regelIcon(BAR_ICONS.plus, 'i'), jsx('span', { key: 't' }, text)];
+    const allgemein = fehlschlag?.zeit && !fehlschlag.ab
+      ? speicherFehler('Couldn’t save the change', 'Your rules are unchanged.',
+        () => speichere(fehlschlag.zeit), () => setFehlschlag(null), 'Discard') : null;
+
+    return jsx('div', { className: 'DynamicBackgrounds-settingsView DynamicBackgrounds-rules' }, [
+      jsx('div', { key: 'top', className: 'DynamicBackgrounds-settingsTop' }, [
+        jsx('button', {
+          key: 'back', ref: zurueck, type: 'button', className: 'DynamicBackgrounds-chip back', title: 'Back to the collection', onClick: onBack
+        }, [regelIcon(BAR_ICONS.back, 'i'), jsx('span', { key: 't' }, 'Back')]),
+        jsx('h2', { key: 'h', className: 'DynamicBackgrounds-settingsHeading' }, 'Rules'),
+        jsx('ol', { key: 'o', className: 'DynamicBackgrounds-order', 'aria-label': 'What decides' },
+          ['Privacy', 'Server', 'Clock time', 'Slideshow'].map(name => jsx('li', {
+            key: name, className: name === bestimmt ? 'on' : undefined, 'aria-current': name === bestimmt ? 'true' : undefined
+          }, [name === bestimmt ? regelIcon(HEART_PATH, 'h', 13) : null, name])))
+      ]),
+      jsx('div', { key: 'body', className: ['DynamicBackgrounds-settingsBody', runtime.scrollbar?.thin].filter(Boolean).join(' ') }, [
+        jsx(ServerSection, {
+          key: 'server', images, regeln, jetzt,
+          onSave: speichereServer,
+          onAdd: () => oeffneWahl({ serverListe: true }),
+          onZiel: (server, ziel) => oeffneWahl({ server, ziel }),
+          onRemoved: () => zurueck.current?.focus(),
+          fehlschlag: fehlschlag?.server
+            ? speicherFehler('Couldn’t save the change', 'Your rules are unchanged.',
+              () => speichereServer(fehlschlag.server), () => setFehlschlag(null), 'Discard') : null
+        }),
+        jsx('section', { key: 'clock', className: 'DynamicBackgrounds-settingsSection', 'aria-labelledby': 'DynamicBackgrounds-sec-clock' }, [
+          jsx('header', { key: 'h', className: 'DynamicBackgrounds-sectionHead' }, [
+            jsx('h3', { key: 't', id: 'DynamicBackgrounds-sec-clock', className: 'DynamicBackgrounds-sectionTitle' }, 'Clock time'),
+            jsx('button', {
+              key: 's', type: 'button', role: 'switch', 'aria-checked': an, 'aria-label': 'Clock time rules',
+              className: 'DynamicBackgrounds-switch' + (an ? ' on' : ''),
+              onClick: () => speichere({ an: !an, liste })
+            }, jsx('span', { className: 'DynamicBackgrounds-switchKnob' }))
+          ]),
+          liste.length ? jsx('div', { key: 'b', className: 'DynamicBackgrounds-sectionBody' }, [
+            jsx(DayRibbon, { key: 'day', liste, images, jetzt }),
+            jsx('div', { key: 'list', className: 'DynamicBackgrounds-ruleList' }, liste.map(regel => jsx(RuleRow, {
+              key: regel.ab,
+              regel,
+              images,
+              aktiv: jetzt.art === 'zeit' && jetzt.grund.ab === regel.ab,
+              belegt: liste.map(r => r.ab),
+              onZeit: ab => speichere({ an, liste: liste.map(r => r.ab === regel.ab ? { ...r, ab } : r) }, regel.ab),
+              onZiel: () => oeffneWahl({ ab: regel.ab, ziel: regel.ziel }),
+              onRemove: () => {
+                const rest = liste.filter(r => r.ab !== regel.ab);
+                speichere({ an: an && rest.length > 0, liste: rest });
+                zurueck.current?.focus();
+              },
+              fehlschlag: fehlschlag?.ab === regel.ab
+                ? speicherFehler('Couldn’t save the new time', `${regel.ab} still applies.`,
+                  () => speichere(fehlschlag.zeit, regel.ab), () => setFehlschlag(null), `Back to ${regel.ab}`) : null
+            }))),
+            allgemein,
+            jsx('div', { key: 'a', className: 'DynamicBackgrounds-sectionActions' }, [
+              jsx('button', {
+                key: 'b', type: 'button', className: 'DynamicBackgrounds-btn small', disabled: liste.length >= ZEIT_MAX, onClick: fuegeHinzu
+              }, plus('Add time')),
+              jsx('span', { key: 'n' }, liste.length >= ZEIT_MAX
+                ? `${ZEIT_MAX} of ${ZEIT_MAX} times. Remove one to add another.` : `${liste.length} of ${ZEIT_MAX}`)
+            ])
+          ]) : jsx('div', { key: 'b' }, [
+            jsx('p', { key: 'p', className: 'DynamicBackgrounds-sectionHint' }, 'Let a profile, a category or one image start at a time of day.'),
+            allgemein,
+            jsx('button', {
+              key: 'b', type: 'button', className: 'DynamicBackgrounds-btn primary DynamicBackgrounds-firstTime', onClick: fuegeHinzu
+            }, plus('Add your first time'))
+          ])
+        ])
+      ]),
+      wahl?.serverListe ? jsx(ServerPicker, {
+        key: 'servers', belegt: Object.keys(regeln.server.liste), onPick: server => setWahl({ server }), onClose: schliesseWahl
+      }) : wahl ? jsx(TargetPicker, {
+        key: 'picker', titel: wahl.server ? `On ${wahl.server.name}, show…` : `From ${wahl.ab}, show…`,
+        ziel: wahl.ziel, images, categories, onPick: waehle, onClose: schliesseWahl
+      }) : null
+    ]);
+  }
+
+  function gildenStore() {
+    try {
+      const store = Webpack.getStore?.('GuildStore');
+      return typeof store?.getGuild === 'function' && typeof store.getGuilds === 'function' ? store : null;
+    } catch (error) {
+      console.error('[DynamicBackgrounds] Reading the server list failed:', error);
+      return null;
+    }
+  }
+
+  function serverAus(guild) {
+    const id = guild?.id, name = guild?.name;
+    if (!istServerId(id) || typeof name !== 'string' || !name) return null;
+    let bild = null;
+    try {
+      bild = guild.getIconURL?.(80, false)
+        || (typeof guild.icon === 'string' ? `https://cdn.discordapp.com/icons/${id}/${encodeURIComponent(guild.icon)}.png?size=80` : null);
+    } catch (error) {
+      console.error('[DynamicBackgrounds] Reading a server icon failed:', error);
+    }
+    return { id, name, bild: typeof bild === 'string' && /^https:\/\/[^"\\\s]+$/.test(bild) ? bild : null };
+  }
+
+  const serverInfo = id => serverAus(gildenStore()?.getGuild(id));
+
+  // null: Discord offers no list. Empty: it has not loaded yet.
+  function alleServer() {
+    const store = gildenStore();
+    return store ? Object.values(store.getGuilds() || {}).map(serverAus).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name)) : null;
+  }
+
+  // The first assignment switches server rules on, removing the last one switches them off.
+  function mitServerZiel({ an, liste }, id, ziel) {
+    const neu = { ...liste };
+    if (ziel) neu[id] = ziel;
+    else delete neu[id];
+    const anzahl = Object.keys(neu).length;
+    return { an: Object.keys(liste).length ? an && anzahl > 0 : anzahl > 0, liste: neu };
+  }
+
+  const serverMenue = (() => {
+    const GRUPPE = 'DynamicBackgrounds-server';
+    let entfernen = null, knoten = null, wurzel = null;
+
+    const haken = ({ className }) => jsx('svg', { className, width: 16, height: 16, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-label': 'Selected', role: 'img' },
+      jsx('path', { d: 'M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z' }));
+
+    function schliesse() {
+      wurzel?.unmount();
+      knoten?.remove();
+      wurzel = knoten = null;
+    }
+
+    function weise(server, ziel) {
+      const neu = mitServerZiel(steuerung.regeln().server, server.id, ziel);
+      if (!steuerung.speichere({ ...steuerung.regeln(), server: neu })) {
+        UI.showToast(`Couldn’t save the server rule for ${server.name}.`, { type: 'error' });
+        return;
+      }
+      if (!ziel) UI.showToast(`Removed the rule for ${server.name}.`, { type: 'success' });
+      else if (!neu.an) UI.showToast(`Saved for ${server.name}. Server rules are switched off.`, { type: 'warning' });
+      else UI.showToast(`${server.name} now shows ${zielName(ziel, runtime._cachedImages || [])}.`, { type: 'success' });
+    }
+
+    function waehleBild(server) {
+      schliesse();
+      knoten = document.createElement('div');
+      document.body.appendChild(knoten);
+      wurzel = BdApi.ReactDOM.createRoot(knoten);
+      const images = runtime._cachedImages || [];
+      const alt = steuerung.regeln().server.liste[server.id];
+      wurzel.render(jsx(ErrorBoundary, null, jsx(TargetPicker, {
+        titel: `On ${server.name}, show…`, ziel: alt?.art === 'bild' ? alt : null, start: 'bild', eigenstaendig: true,
+        images, categories: [...new Set(images.map(bildKategorie))].sort(vergleicheKategorien),
+        onPick: ziel => { schliesse(); weise(server, ziel); },
+        onClose: schliesse
+      })));
+    }
+
+    function eintraege(server) {
+      const regel = steuerung.regeln().server.liste[server.id];
+      const punkt = (id, label, art, ref) => ({
+        type: 'text', id, label, icon: regel?.art === art && regel.ref === ref ? haken : undefined,
+        action: () => weise(server, { art, ref })
+      });
+      const bilder = (runtime._cachedImages || []).filter(bild => !privacy.sperre(bildKategorie(bild)));
+      const kategorien = [...new Set(bilder.map(bildKategorie))].sort(vergleicheKategorien);
+      return [
+        {
+          type: 'submenu', id: `${GRUPPE}-profile`, label: 'Profile',
+          items: runtime.profile.liste.map(p => punkt(`${GRUPPE}-profile-${p.uid}`, p.name, 'profil', p.uid))
+        },
+        {
+          type: 'submenu', id: `${GRUPPE}-category`, label: 'Category', disabled: !kategorien.length,
+          items: kategorien.map((name, i) => punkt(`${GRUPPE}-category-${i}`, name, 'kategorie', name))
+        },
+        {
+          type: 'text', id: `${GRUPPE}-image`, label: 'Choose image…', disabled: !bilder.length,
+          icon: regel?.art === 'bild' ? haken : undefined, action: () => waehleBild(server)
+        },
+        ...(regel ? [
+          { type: 'separator' },
+          { type: 'text', id: `${GRUPPE}-remove`, label: 'Remove rule', danger: true, action: () => weise(server, null) }
+        ] : [])
+      ];
+    }
+
+    // Discord runs this several times per right-click, and a failure must not take its menu down.
+    function patch(tree, props) {
+      try {
+        const id = props?.guild?.id;
+        const items = tree?.props?.children;
+        if (!istServerId(id) || !Array.isArray(items) || items.some(item => item?.key === GRUPPE)) return;
+        const server = { id, name: typeof props.guild.name === 'string' && props.guild.name || 'this server' };
+        items.splice(Math.min(2, items.length), 0, jsx(ContextMenu.Group, { key: GRUPPE }, ContextMenu.buildItem({
+          type: 'submenu', id: GRUPPE, label: 'Dynamic Background', items: eintraege(server)
+        })));
+      } catch (error) {
+        console.error('[DynamicBackgrounds] Extending the server menu failed:', error);
+      }
+    }
+
+    return {
+      enable() {
+        entfernen ||= ContextMenu.patch('guild-context', patch);
+      },
+      disable() {
+        entfernen?.();
+        entfernen = null;
+        schliesse();
+      }
+    };
+  })();
+
+  function useServerListe() {
+    const [, setN] = useState(0);
+    useEffect(() => {
+      const store = gildenStore();
+      const neu = () => setN(n => n + 1);
+      store?.addChangeListener?.(neu);
+      return () => store?.removeChangeListener?.(neu);
+    }, []);
+    return alleServer();
+  }
+
+  function serverBild(server) {
+    if (!server) return jsx('span', { className: 'DynamicBackgrounds-serverIcon unknown', 'aria-hidden': 'true' }, '?');
+    const kuerzel = server.name.split(/\s+/).filter(Boolean).slice(0, 2).map(wort => [...wort][0]).join('');
+    return jsx('span', {
+      className: 'DynamicBackgrounds-serverIcon', 'aria-hidden': 'true',
+      style: server.bild ? { backgroundImage: `url("${server.bild}")` } : { backgroundColor: `hsl(${Number(server.id.slice(-6)) % 360} 45% 42%)` }
+    }, server.bild ? null : kuerzel);
+  }
+
+  const serverStatus = (art, icon, titel, text) => jsx('div', { key: art, className: 'DynamicBackgrounds-status ' + art, role: 'status' }, [
+    regelIcon(icon, 'i', 18),
+    jsx('div', { key: 't' }, [jsx('b', { key: 'b' }, titel), jsx('span', { key: 's' }, text)])
+  ]);
+
+  function ServerSection({ images, regeln, jetzt, onSave, onAdd, onZiel, onRemoved, fehlschlag }) {
+    const server = useServerListe();
+    const { an, liste } = regeln.server;
+    const ids = Object.keys(liste);
+    const lesbar = steuerung.serverLesbar();
+    const laedt = lesbar && server !== null && !server.length;
+    const leer = !ids.length && lesbar && !laedt && server !== null;
+
+    const zeile = id => {
+      const ziel = liste[id];
+      const info = server?.find(s => s.id === id) || null;
+      const verlassen = server !== null && !info;
+      const name = info?.name || (verlassen ? 'Unknown server' : 'Server ' + id.slice(-4));
+      const zustand = zielZustand(ziel, { bilder: images, profile: runtime.profile, gesperrt: privacy.sperre });
+      return jsx('div', { key: id, className: 'DynamicBackgrounds-rule server' }, [
+        jsx('div', { key: 's', className: 'DynamicBackgrounds-server' }, [
+          jsx(React.Fragment, { key: 'i' }, serverBild(info)),
+          jsx('b', { key: 'n', title: name }, name)
+        ]),
+        jsx('span', { key: 'arrow', className: 'DynamicBackgrounds-arrow' }, regelIcon(BAR_ICONS.chevronRight, 'i', 20)),
+        jsx(ZielKnopf, {
+          key: 'ziel', ziel, images, zustand, ruht: !lesbar || verlassen, satz: `On ${name} show`,
+          aktiv: lesbar && !verlassen && jetzt.art === 'server' && jetzt.grund.serverId === id,
+          onClick: () => onZiel({ id, name }, ziel)
+        }),
+        entfernKnopf(() => { onSave(mitServerZiel(regeln.server, id, null)); onRemoved(); }),
+        verlassen ? ruheNotiz('Resting. You are no longer on this server.')
+          : zustand !== 'ok' ? ruheNotiz(ruheGrund(ziel, zustand)) : null
+      ]);
+    };
+
+    const hinzu = (className, text, disabled) => jsx('button', {
+      key: 'add', type: 'button', className, disabled, onClick: onAdd
+    }, [regelIcon(BAR_ICONS.plus, 'i'), jsx('span', { key: 't' }, text)]);
+
+    let inhalt;
+    if (laedt) {
+      inhalt = [
+        serverStatus('info', REGEL_ICONS.info, 'Loading your servers…', 'Rules start as soon as Discord is ready.'),
+        jsx('div', { key: 'a', className: 'DynamicBackgrounds-sectionActions' }, hinzu('DynamicBackgrounds-btn small', 'Add server', true))
+      ];
+    } else if (leer) {
+      inhalt = [
+        jsx('p', { key: 'p', className: 'DynamicBackgrounds-sectionHint' }, 'Give a server its own profile, category or image.' + (runtime.settings.addContextMenu ? ' You can also right-click its icon.' : '')),
+        fehlschlag,
+        hinzu('DynamicBackgrounds-btn primary DynamicBackgrounds-firstTime', 'Add your first server')
+      ];
+    } else {
+      const uhr = regeln.zeit.an && regeln.zeit.liste.length;
+      inhalt = [
+        lesbar ? null : serverStatus('warn', REGEL_ICONS.warn, 'Discord doesn’t tell us the open server', 'Your server rules are resting. Clock time and slideshow keep working.'),
+        ids.length ? jsx('div', { key: 'list', className: 'DynamicBackgrounds-ruleList' }, ids.map(zeile)) : null,
+        fehlschlag,
+        lesbar ? jsx('div', { key: 'a', className: 'DynamicBackgrounds-sectionActions' }, [
+          server ? hinzu('DynamicBackgrounds-btn small', 'Add server', false) : null,
+          jsx('span', { key: 'n' }, server ? `Other servers and DMs ${uhr ? 'follow the clock' : 'keep your usual setup'}.` : runtime.settings.addContextMenu ? 'Right-click a server icon to add one.' : '')
+        ]) : null
+      ];
+    }
+
+    return jsx('section', { className: 'DynamicBackgrounds-settingsSection', 'aria-labelledby': 'DynamicBackgrounds-sec-server' }, [
+      jsx('header', { key: 'h', className: 'DynamicBackgrounds-sectionHead' }, [
+        jsx('h3', { key: 't', id: 'DynamicBackgrounds-sec-server', className: 'DynamicBackgrounds-sectionTitle' }, 'Servers'),
+        jsx('button', {
+          key: 's', type: 'button', role: 'switch', 'aria-checked': an, 'aria-label': 'Server rules',
+          className: 'DynamicBackgrounds-switch' + (an ? ' on' : ''),
+          onClick: () => onSave({ an: !an, liste })
+        }, jsx('span', { className: 'DynamicBackgrounds-switchKnob' }))
+      ]),
+      jsx('div', { key: 'b', className: 'DynamicBackgrounds-sectionBody' }, inhalt)
+    ]);
+  }
+
+  function ServerPicker({ belegt, onPick, onClose }) {
+    const server = useServerListe() || [];
+    const [suche, setSuche] = useState('');
+    const dialog = useRef(null);
+    useEffect(() => {
+      const d = dialog.current;
+      if (d && !d.open) d.showModal();
+      d?.querySelector('input')?.focus();
+    }, []);
+    const frei = server.filter(s => !belegt.includes(s.id));
+    const treffer = frei.filter(s => s.name.toLowerCase().includes(suche.trim().toLowerCase()));
+
+    return jsx('dialog', {
+      ref: dialog,
+      className: 'DynamicBackgrounds-backup DynamicBackgrounds-picker',
+      'aria-label': 'Choose a server',
+      onCancel: e => { e.preventDefault(); onClose(); }
+    }, [
+      jsx('div', { key: 'head', className: 'DynamicBackgrounds-fullHead' }, [
+        jsx('h2', { key: 'h' }, 'Choose a server'),
+        jsx('button', { key: 'x', type: 'button', className: 'DynamicBackgrounds-btn small', onClick: onClose }, 'Cancel')
+      ]),
+      jsx('div', { key: 'bar', className: 'DynamicBackgrounds-pickerBar' },
+        jsx('div', { className: 'DynamicBackgrounds-searchBox', role: 'search' }, [
+          regelIcon(BAR_ICONS.search, 'i'),
+          jsx('input', { key: 'f', type: 'text', 'aria-label': 'Search servers', placeholder: 'Search servers', value: suche, onChange: e => setSuche(e.target.value) })
+        ])),
+      jsx('div', { key: 'grid', className: 'DynamicBackgrounds-pickGrid' }, treffer.length ? treffer.map(s =>
+        jsx('button', { key: s.id, type: 'button', className: 'DynamicBackgrounds-pick', onClick: () => onPick({ id: s.id, name: s.name }) }, [
+          jsx('span', { key: 'w', className: 'DynamicBackgrounds-imageWrapper' }, serverBild(s)),
+          jsx('span', { key: 'n', className: 'DynamicBackgrounds-figureName' }, jsx('b', { title: s.name }, s.name))
+        ])) : jsx('p', { className: 'DynamicBackgrounds-sectionHint DynamicBackgrounds-pickNone' }, frei.length ? 'No matches.' : 'Every server has a rule already.'))
+    ]);
+  }
+
   function TrophyButton({ onClick }) {
     const { level, titel } = useErfolge(), [settings] = useSettings();
     const stufe = level.level, name = gewaehlterTitel(titel, settings.achievements?.title);
@@ -7306,6 +10654,10 @@ module.exports = meta => {
     const { belohnungen, titel } = useErfolge();
     const funken = (() => { const b = (belohnungen || []).find(x => x.id === 'ember-sparks'); return { status: b?.status || 'locked', hinweis: b ? extraHinweis(b) : '' }; })();
     const filter = diashowKategorien(sl);
+    const profil = runtime.profile && aktivesProfil();
+    const scope = (key, text, detail) => jsx('h3', {
+      key, className: 'DynamicBackgrounds-profileScope'
+    }, [jsx('strong', { key: 'text' }, text), jsx('span', { key: 'detail', title: detail }, detail)]);
 
     useEffect(() => {
       const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); onBack(); } };
@@ -7347,10 +10699,14 @@ module.exports = meta => {
         jsx('h2', { key: 'h', className: 'DynamicBackgrounds-settingsHeading' }, 'Settings')
       ]),
       jsx('div', { key: 'body', className: ['DynamicBackgrounds-settingsBody', runtime.scrollbar?.thin].filter(Boolean).join(' ') }, [
-        jsx(SettingsSection, { key: 'playback', id: 'playback', title: 'Playback', bereich: 'playback', settings }, [
-          jsx(SwitchRow, { key: 'on', label: 'Slideshow', note: 'Changes the background on its own.', checked: !!sl.enabled, onChange: v => setzeEinstellung('slideshow', 'enabled', v) }),
+        profil && profil.uid !== runtime.profile.gewaehlt ? jsx('p', {
+          key: 'temporary', className: 'DynamicBackgrounds-profileEditing'
+        }, [profilIcon(PROFIL_ICONS.clock, 'clock'), jsx('span', { key: 'note' }, `You are editing ${profil.name}. Changes stay in this profile.`)]) : null,
+        scope('profileScope', 'In this profile', profil?.name),
+        jsx(SettingsSection, { key: 'playback', id: 'playback', title: 'Slideshow', bereich: 'playback', settings }, [
+          jsx(SwitchRow, { key: 'on', label: 'Change images automatically', checked: !!sl.enabled, onChange: v => setzeEinstellung('slideshow', 'enabled', v) }),
           jsx(SliderRow, { key: 'int', label: 'Interval', value: (sl.interval ?? defaultSettings.slideshow.interval) / 1000, min: 1, max: 600, suffix: ' s', freiesFeld: true, standard: defaultSettings.slideshow.interval / 1000, onCommit: v => setzeEinstellung('slideshow', 'interval', v * 1000) }),
-          jsx(SwitchRow, { key: 'shuf', label: 'Shuffle', note: 'Picks random images instead of following the collection order.', checked: !!sl.shuffle, onChange: v => setzeEinstellung('slideshow', 'shuffle', v) }),
+          jsx(SwitchRow, { key: 'shuf', label: 'Shuffle', note: 'Shows each image once per shuffle round.', checked: !!sl.shuffle, onChange: v => setzeEinstellung('slideshow', 'shuffle', v) }),
           jsx(SwitchRow, { key: 'fav', label: 'Favorites only', note: 'Uses all images while none is marked as favorite.', checked: !!sl.favoritesOnly, onChange: v => setzeEinstellung('slideshow', 'favoritesOnly', v) }),
           jsx('div', { key: 'cat', className: 'DynamicBackgrounds-row stacked' }, [
             jsx('span', { key: 'l', className: 'DynamicBackgrounds-rowLabel' }, 'Categories used'),
@@ -7360,6 +10716,17 @@ module.exports = meta => {
                 () => setzeKategorienFilter(filter.includes(cat) ? filter.filter(c => c !== cat) : [...filter, cat])))
             ])
           ])
+        ]),
+        jsx(SettingsSection, { key: 'image', id: 'image', title: 'Adjustments', hint: 'Position only moves the image where it is larger than the screen. Parallax makes the image follow the mouse a little; 0 turns it off and it stays off while reduced motion is requested.', bereich: 'image', settings }, [
+          regler('dimming', 'Dimming'),
+          jsx(SwitchRow, { key: 'autoDimming', label: 'Auto-dim bright images', checked: adj.autoDimming === true, onChange: v => setzeEinstellung('adjustment', 'autoDimming', v) }),
+          regler('blur', 'Blur'),
+          regler('grayscale', 'Grayscale'),
+          regler('saturate', 'Saturation'),
+          regler('contrast', 'Contrast'),
+          regler('xPosition', 'Position X'),
+          regler('yPosition', 'Position Y'),
+          regler('parallax', 'Parallax')
         ]),
         jsx(SettingsSection, { key: 'transition', id: 'transition', title: 'Transition', hint: 'How the background changes from one image to the next.', bereich: 'transition', settings }, [
           jsx(SwitchRow, { key: 'on', label: 'Animate image changes', checked: !!tr.enabled, onChange: v => setzeEinstellung('transition', 'enabled', v) }),
@@ -7390,21 +10757,27 @@ module.exports = meta => {
           }),
           jsx(SwitchRow, { key: 'atp', label: 'Pause when Discord is not focused', note: 'The atmosphere always stands still while the window is hidden.', checked: settings.atmospherePause === true, onChange: v => setzeEinstellung(null, 'atmospherePause', v) })
         ]),
-        jsx(SettingsSection, { key: 'image', id: 'image', title: 'Image', hint: 'Position only moves the image where it is larger than the screen. Parallax makes the image follow the mouse a little; 0 turns it off and it stays off while reduced motion is requested.', bereich: 'image', settings }, [
-          regler('dimming', 'Dimming'),
-          regler('blur', 'Blur'),
-          regler('grayscale', 'Grayscale'),
-          regler('saturate', 'Saturation'),
-          regler('contrast', 'Contrast'),
-          regler('xPosition', 'Position X'),
-          regler('yPosition', 'Position Y'),
-          regler('parallax', 'Parallax')
-        ]),
         jsx(SettingsSection, { key: 'ember', id: 'ember', title: 'Ember and smoke', hint: 'Lets the cigarette in an image glow and smoke. Right-click an image in a category and choose "Place ember and smoke" to set the places. The image itself is never changed. Look and timing are set per image in the ember editor.', bereich: 'ember', settings }, [
           jsx(SwitchRow, { key: 'on', label: 'Show ember and smoke', checked: settings.ember.enabled, onChange: v => setzeEinstellung('ember', 'enabled', v) }),
           jsx(SwitchRow, { key: 'gl', label: 'Ember', note: 'Off: smoke is only exhaled, no ember glows or smokes.', checked: settings.ember.glow, disabled: !settings.ember.enabled, onChange: v => setzeEinstellung('ember', 'glow', v) }),
           jsx(SwitchRow, { key: 'ex', label: 'Exhale', note: 'Off: only the ember glows and smokes, nobody blows out smoke.', checked: settings.ember.exhale, disabled: !settings.ember.enabled, onChange: v => setzeEinstellung('ember', 'exhale', v) }),
-          jsx(SwitchRow, { key: 'sp0', label: 'Sparks', note: funken.status === 'free' ? 'Tiny sparks now and then lift off the ember, more when it is drawn on.' : 'Locked: ' + funken.hinweis, checked: settings.ember.sparks === true && funken.status === 'free', disabled: !settings.ember.enabled || !settings.ember.glow || funken.status !== 'free', onChange: v => setzeEinstellung('ember', 'sparks', v) }),
+          jsx(SwitchRow, { key: 'sp0', label: 'Sparks', note: funken.status === 'free' ? 'Tiny sparks now and then lift off the ember, more when it is drawn on.' : 'Locked: ' + funken.hinweis, checked: settings.ember.sparks === true && funken.status === 'free', disabled: !settings.ember.enabled || !settings.ember.glow || funken.status !== 'free', onChange: v => setzeEinstellung('ember', 'sparks', v) })
+        ]),
+        scope('sharedScope', 'For all profiles', 'Images, privacy, shortcuts'),
+        jsx(SettingsSection, { key: 'privacy', id: 'privacy', title: 'Privacy', hint: 'Mark categories as private, then hide them with one switch. Hidden categories disappear from the manager and are never shown as background. Only the display is filtered: saving, backups and exports always include every image.', bereich: 'privacy', settings }, [
+          jsx(SwitchRow, { key: 'hide', label: 'Hide private categories', note: 'The same switch as in the header of the manager.', checked: !!settings.privacyHidden, onChange: v => setzeEinstellung(null, 'privacyHidden', v) }),
+          jsx(SwitchRow, { key: 'auto', label: 'Hide automatically in Streamer Mode', note: 'Private categories are hidden while Discord\'s Streamer Mode is on, or when its state cannot be read.', checked: settings.privacyAuto !== false, onChange: v => setzeEinstellung(null, 'privacyAuto', v) }),
+          jsx(KeyRow, { key: 'key', label: 'Switch key', name: 'Privacy switch', schluessel: 'privacyKey', anderer: 'photoKey' }),
+          jsx('div', { key: 'cat', className: 'DynamicBackgrounds-row stacked' }, [
+            jsx('span', { key: 'l', className: 'DynamicBackgrounds-rowLabel' }, 'Private categories'),
+            verborgen
+              ? jsx('span', { key: 'n', className: 'DynamicBackgrounds-rowNote' }, 'Private categories are hidden right now. Show them to change this list.')
+              : jsx('div', { key: 'c', className: 'DynamicBackgrounds-filterChips' }, [...categories].sort(vergleicheKategorien).map(cat =>
+                  kategorienChip(cat, cat, istPrivateKategorie(settings, cat),
+                    () => settingsStore.setze(prev => mitPrivaterKategorie(prev, cat, !istPrivateKategorie(prev, cat))))))
+          ])
+        ]),
+        jsx(SettingsSection, { key: 'points', id: 'ember-points', title: 'Ember and smoke points', settings }, [
           jsx('div', { key: 'weg', className: 'DynamicBackgrounds-row' }, [
             jsx('span', { key: 'l', className: 'DynamicBackgrounds-rowLabel' }, 'Points of all images'),
             kategorienChip('wegKnopf', 'Remove all', false, () => {
@@ -7422,19 +10795,6 @@ module.exports = meta => {
         ]),
         jsx(SettingsSection, { key: 'photo', id: 'photo', title: 'Photo mode', hint: 'Hold the key to hide Discord and see only the background. Dimming and blur are off while it is active. The key works only while Discord has focus and never types into text fields. Private categories stay hidden while they are hidden.', bereich: 'photo', settings }, [
           jsx(KeyRow, { key: 'key', label: 'Hold key', name: 'Photo mode', schluessel: 'photoKey', anderer: 'privacyKey', note: 'A key without Ctrl, Alt or Meta must be a function key.' })
-        ]),
-        jsx(SettingsSection, { key: 'privacy', id: 'privacy', title: 'Privacy', hint: 'Mark categories as private, then hide them with one switch. Hidden categories disappear from the manager and are never shown as background. Only the display is filtered: saving, backups and exports always include every image.', bereich: 'privacy', settings }, [
-          jsx(SwitchRow, { key: 'hide', label: 'Hide private categories', note: 'The same switch as in the header of the manager.', checked: !!settings.privacyHidden, onChange: v => setzeEinstellung(null, 'privacyHidden', v) }),
-          jsx(SwitchRow, { key: 'auto', label: 'Hide automatically in Streamer Mode', note: 'Private categories are hidden while Discord\'s Streamer Mode is on, or when its state cannot be read.', checked: settings.privacyAuto !== false, onChange: v => setzeEinstellung(null, 'privacyAuto', v) }),
-          jsx(KeyRow, { key: 'key', label: 'Switch key', name: 'Privacy switch', schluessel: 'privacyKey', anderer: 'photoKey' }),
-          jsx('div', { key: 'cat', className: 'DynamicBackgrounds-row stacked' }, [
-            jsx('span', { key: 'l', className: 'DynamicBackgrounds-rowLabel' }, 'Private categories'),
-            verborgen
-              ? jsx('span', { key: 'n', className: 'DynamicBackgrounds-rowNote' }, 'Private categories are hidden right now. Show them to change this list.')
-              : jsx('div', { key: 'c', className: 'DynamicBackgrounds-filterChips' }, [...categories].sort(vergleicheKategorien).map(cat =>
-                  kategorienChip(cat, cat, istPrivateKategorie(settings, cat),
-                    () => settingsStore.setze(prev => mitPrivaterKategorie(prev, cat, !istPrivateKategorie(prev, cat))))))
-          ])
         ]),
         jsx(SettingsSection, { key: 'achievements', id: 'achievements', title: 'Achievements', hint: 'Cards with levels for collecting, sorting and trying things out. They only change how things look and never lock a feature. Progress stays on this computer. Pop-ups never show images or category names.', bereich: 'achievements', settings }, [
           jsx(SwitchRow, { key: 'on', label: 'Achievements', note: 'Off: nothing is counted, no pop-ups, no trophy page. Progress is kept.', checked: !!ach.enabled, onChange: v => schalteErfolge(v) }),
@@ -7630,6 +10990,26 @@ module.exports = meta => {
   })();
 
   const PATCH_NOTES = [
+    { version: '5.5.0', items: [
+      'New: You can search your images by name and category.',
+      'New: You can give every image its own name.',
+      'New: You can set the focus point and dimming of each image.',
+      'New: Bright images can be dimmed automatically once you switch it on.',
+      'New: A full backup saves your collection and settings in one file.',
+      'New: Profiles keep several looks and slideshows ready to switch.',
+      'New: Clock time rules change the background at times you choose.',
+      'New: Servers can have their own profile, category or image.',
+      'New: The manager tells you why you see the current image.',
+      'New: A Ko-fi button in the settings lets you support Lewdelle.',
+      'Changed: Shuffle shows every image once before one repeats.',
+      'Changed: Images become WebP only when that makes them smaller.',
+      'Changed: Accent colours match your image better and stay visible.',
+      'Changed: The manager shows the new Lewdelle logo.',
+      'Changed: Updates are checked before they replace the plugin.',
+      'Fixed: Animated WebP, PNG and AVIF images keep their animation.',
+      'Fixed: ZIP import no longer skips different images of the same size.',
+      'Fixed: The image menu reopens properly after you change a category.',
+    ] },
     { version: '5.4.1', items: [
       'Fixed: Help and feedback showed outdated email addresses.',
     ] },
@@ -7718,10 +11098,9 @@ module.exports = meta => {
     updateTimer = null;
   }
 
-  function ladeEinstellungen() {
-    const configs = Data.load(meta.slug, 'settings');
+  function bereinigeEinstellungen(roh, migrationen, nurStruktur = false) {
+    const configs = vollObjekt(roh) ? structuredClone(roh) : null;
     if (configs?.transition) configs.transition = migrateTransition(configs.transition);
-    const migrationen = Data.load(meta.slug, 'migrationen') || {};
     const standardOffen = !migrationen.standardKategorie;
     const umbenannt = name => name === LEGACY_FALLBACK_CATEGORY ? FALLBACK_CATEGORY : name;
     const slideshow = configs?.slideshow;
@@ -7735,11 +11114,15 @@ module.exports = meta => {
     }
     if (slideshow && slideshow.categoryFilter && !slideshow.categoryFilters) slideshow.categoryFilters = [slideshow.categoryFilter];
     return {
-      settings: bereinigeExtras(bereinigeEffekte(bereinigeDatenschutz(mergeSettings(configs)))),
+      settings: bereinigeExtras(bereinigeEffekte(bereinigeDatenschutz(mergeSettings(configs))), nurStruktur),
       vorhanden: !!configs,
       migrationen,
       standardOffen
     };
+  }
+
+  function ladeEinstellungen() {
+    return bereinigeEinstellungen(Data.load(meta.slug, 'settings'), Data.load(meta.slug, 'migrationen') || {});
   }
 
   async function ladeSammlung({ vorhanden, migrationen, standardOffen }, nochAktuell) {
@@ -7776,87 +11159,6 @@ module.exports = meta => {
     runtime._cachedImages = null;
     abgeloesteQuellen.forEach(url => URL.revokeObjectURL(url));
     abgeloesteQuellen.clear();
-  }
-
-  // Eigener ZIP-Schreiber, weil die BD-Richtlinien nachgeladene Bibliotheken verbieten.
-
-  const CRC_TABLE = (() => {
-    const table = new Uint32Array(256);
-    for (let i = 0; i < 256; i++) {
-      let c = i;
-      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
-      table[i] = c >>> 0;
-    }
-    return table;
-  })();
-
-  function crc32(bytes) {
-    let c = 0xFFFFFFFF;
-    for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
-    return (c ^ 0xFFFFFFFF) >>> 0;
-  }
-
-  function createZipBlob(entries) {
-    const encoder = new TextEncoder();
-    const parts = [];
-    const central = [];
-    let offset = 0;
-
-    if (entries.length > ZIP_MAX_EINTRAEGE) throw new Error('A ZIP file without ZIP64 holds at most ' + ZIP_MAX_EINTRAEGE + ' entries');
-
-    const now = new Date();
-    const dosTime = ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() / 2)) & 0xFFFF;
-    const dosDate = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()) & 0xFFFF;
-
-    for (const entry of entries) {
-      const nameBytes = encoder.encode(entry.name);
-      const data = entry.data;
-      if (data.length > ZIP_MAX_BYTES || offset + 30 + nameBytes.length + data.length > ZIP_MAX_BYTES)
-        throw new Error('The export is larger than 4 GiB, which the ZIP format used here cannot hold');
-      const crc = crc32(data);
-
-      const local = new DataView(new ArrayBuffer(30));
-      local.setUint32(0, 0x04034b50, true);
-      local.setUint16(4, 20, true);
-      local.setUint16(6, 0x0800, true);
-      local.setUint16(8, 0, true);
-      local.setUint16(10, dosTime, true);
-      local.setUint16(12, dosDate, true);
-      local.setUint32(14, crc, true);
-      local.setUint32(18, data.length, true);
-      local.setUint32(22, data.length, true);
-      local.setUint16(26, nameBytes.length, true);
-      local.setUint16(28, 0, true);
-
-      parts.push(new Uint8Array(local.buffer), nameBytes, data);
-
-      const dir = new DataView(new ArrayBuffer(46));
-      dir.setUint32(0, 0x02014b50, true);
-      dir.setUint16(4, 20, true);
-      dir.setUint16(6, 20, true);
-      dir.setUint16(8, 0x0800, true);
-      dir.setUint16(10, 0, true);
-      dir.setUint16(12, dosTime, true);
-      dir.setUint16(14, dosDate, true);
-      dir.setUint32(16, crc, true);
-      dir.setUint32(20, data.length, true);
-      dir.setUint32(24, data.length, true);
-      dir.setUint16(28, nameBytes.length, true);
-      dir.setUint32(42, offset, true);
-      central.push(new Uint8Array(dir.buffer), nameBytes);
-
-      offset += 30 + nameBytes.length + data.length;
-    }
-
-    const centralSize = central.reduce((sum, part) => sum + part.length, 0);
-    const end = new DataView(new ArrayBuffer(22));
-    end.setUint32(0, 0x06054b50, true);
-    end.setUint16(8, entries.length, true);
-    end.setUint16(10, entries.length, true);
-    end.setUint32(12, centralSize, true);
-    end.setUint32(16, offset, true);
-
-    return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
   }
 
   function readZipEntries(bytes) {
@@ -8017,7 +11319,8 @@ module.exports = meta => {
 
 /* Feste Farben: Discords Hintergrundvariablen sind hier transparent. */
 .DynamicBackgrounds-popoutWrap,
-.DynamicBackgrounds-settings {
+.DynamicBackgrounds-settings,
+.DynamicBackgrounds-picker.standalone {
   --dbm-surface: #131119;
   --dbm-surface-raised: #262033;
   --dbm-surface-hover: #342c46;
@@ -8103,6 +11406,7 @@ module.exports = meta => {
 .DynamicBackgrounds-popoutInner .DynamicBackgrounds-content {
   display: flex;
   flex-direction: column;
+  min-height: 0;
   overflow: visible;
   border: 0;
   background: none;
@@ -8270,9 +11574,9 @@ module.exports = meta => {
 .DynamicBackgrounds-headControls > .DynamicBackgrounds-headBtn { transition: transform var(--dbm-dur-fast) var(--dbm-ease-spring), border-radius 250ms var(--dbm-ease-out), box-shadow var(--dbm-dur-fast) ease, color var(--dbm-dur-fast) ease, translate 320ms var(--dbm-ease-spring); }
 
 .DynamicBackgrounds-headLogo {
-  position: absolute; top: 9px; left: 22px; z-index: 3;
-  width: 95px; height: 42px; pointer-events: none;
-  background: url("data:image/webp;base64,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") left center / contain no-repeat;
+  position: absolute; top: 3px; left: 17px; z-index: 3;
+  width: 111px; height: 54px; pointer-events: none;
+  background: url("data:image/webp;base64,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") left center / contain no-repeat;
   filter: drop-shadow(0 0 5px rgba(0, 0, 0, 0.6));
 }
 .DynamicBackgrounds-headShade {
@@ -8821,6 +12125,7 @@ module.exports = meta => {
 .DynamicBackgrounds-gridWrapper {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: max-content;
   align-content: start;
   gap: 12px;
   padding: 12px;
@@ -8860,6 +12165,245 @@ module.exports = meta => {
 .DynamicBackgrounds-gridWrapper::-webkit-scrollbar-thumb:hover {
   background: rgba(255,255,255,0.12);
 }
+
+.DynamicBackgrounds-profileWrap {
+  position: absolute;
+  top: 12px;
+  right: 24px;
+  z-index: 8;
+}
+.DynamicBackgrounds-profileChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(300px, 52vw);
+  height: 32px;
+  padding: 0 10px 0 13px;
+  border: 1px solid var(--dbm-edge);
+  border-radius: var(--dbm-radius-ctl);
+  background: rgba(14, 11, 20, .88);
+  color: var(--dbm-text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.DynamicBackgrounds-profileChip span, .DynamicBackgrounds-profileChip svg { color: var(--dbm-text-muted); flex: none; }
+.DynamicBackgrounds-profileChip b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.DynamicBackgrounds-profileChip.open, .DynamicBackgrounds-profileChip:hover {
+  border-color: transparent;
+  background: linear-gradient(#0e0b14, #0e0b14) padding-box, var(--dbm-rim) border-box;
+  box-shadow: var(--dbm-glow);
+}
+.DynamicBackgrounds-profileWrap :is(button,input):focus-visible {
+  outline: 2px solid var(--dbm-text);
+  outline-offset: -2px;
+}
+.DynamicBackgrounds-profilePanel {
+  width: min(316px, calc(92vw - 48px));
+  min-width: 0;
+  max-height: min(360px, calc(80vh - 60px));
+  animation: none;
+}
+.DynamicBackgrounds-profileRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.DynamicBackgrounds-profileRow .DynamicBackgrounds-moreItem { flex: 1; min-width: 0; border: 1px solid transparent; }
+.DynamicBackgrounds-profileRow.on .DynamicBackgrounds-moreItem {
+  background: linear-gradient(var(--dbm-surface-raised), var(--dbm-surface-raised)) padding-box, var(--dbm-rim) border-box;
+  box-shadow: var(--dbm-glow);
+  font-weight: 700;
+}
+.DynamicBackgrounds-profileMark { width: 16px; height: 16px; flex: none; color: var(--dbm-rose); }
+.DynamicBackgrounds-profileTool {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dbm-radius-ctl);
+  background: transparent;
+  color: var(--dbm-text-muted);
+  cursor: pointer;
+}
+.DynamicBackgrounds-profileTool:hover:not(:disabled) { background: var(--dbm-surface-hover); color: var(--dbm-text); }
+.DynamicBackgrounds-profilePanel button:disabled { opacity: .6; cursor: default; }
+.DynamicBackgrounds-profilePanel.profileDialog { padding: 14px 16px 16px; }
+.DynamicBackgrounds-profilePanel strong { overflow-wrap: anywhere; }
+.DynamicBackgrounds-profileForm { margin-top: 8px; }
+.DynamicBackgrounds-profileForm input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid var(--dbm-edge);
+  border-radius: var(--dbm-radius-ctl);
+  color: var(--dbm-text);
+  background: var(--dbm-field);
+  font: inherit;
+}
+.DynamicBackgrounds-profileForm input[aria-invalid="true"] { border-color: var(--dbm-danger-text); outline-color: var(--dbm-danger-text); }
+.DynamicBackgrounds-profileNote {
+  margin: 8px 8px 6px;
+  color: var(--dbm-text-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.DynamicBackgrounds-profilePanel.profileDialog .DynamicBackgrounds-profileNote { margin-left: 0; }
+.DynamicBackgrounds-profileNote.error { color: var(--dbm-danger-text); }
+.DynamicBackgrounds-profileNote.error svg { margin-right: 6px; vertical-align: -2px; }
+.DynamicBackgrounds-profileTitle { display: flex; align-items: flex-start; gap: 8px; }
+.DynamicBackgrounds-profileTitle svg { flex: none; }
+.DynamicBackgrounds-profileTitle.delete svg { color: #f0bc5e; }
+.DynamicBackgrounds-profileTitle.error svg { color: var(--dbm-danger-text); }
+.DynamicBackgrounds-profileActions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.DynamicBackgrounds-profileButton {
+  padding: 6px 12px;
+  border: 1px solid var(--dbm-edge);
+  border-radius: var(--dbm-radius-ctl);
+  background: var(--dbm-surface-raised);
+  color: var(--dbm-text);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.DynamicBackgrounds-profileButton.primary { background: var(--dbm-rose); color: #170712; border-color: transparent; }
+.DynamicBackgrounds-profileButton.danger { background: var(--dbm-danger-text); color: #170712; border-color: transparent; }
+.DynamicBackgrounds-profileButton:hover:not(:disabled) { border-color: var(--dbm-text); border-radius: var(--dbm-radius-swap); }
+.DynamicBackgrounds-profileButton:disabled { border: 1px dashed var(--dbm-edge); color: var(--dbm-text-muted); background: transparent; }
+.DynamicBackgrounds-profileScope {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 2px 2px -4px;
+  color: var(--dbm-text);
+  font-size: 15px;
+}
+.DynamicBackgrounds-profileScope strong { flex: none; }
+.DynamicBackgrounds-profileScope span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--dbm-text-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.DynamicBackgrounds-profileScope::after { content: ''; flex: 1; min-width: 12px; height: 1px; background: var(--dbm-line); }
+.DynamicBackgrounds-profileEditing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--dbm-radius-md);
+  background: var(--dbm-surface-raised);
+  color: var(--dbm-text);
+  overflow-wrap: anywhere;
+}
+.DynamicBackgrounds-profileEditing svg { flex: none; }
+@media (forced-colors: active) {
+  .DynamicBackgrounds-profilePanel, .DynamicBackgrounds-profileRow.on .DynamicBackgrounds-moreItem { border: 1px solid ButtonText; }
+}
+.DynamicBackgrounds-why { display: flex; flex: 0 0 auto; align-items: center; gap: 10px; min-height: 46px; margin: 0 2px -6px; padding: 10px 12px 0 2px; box-sizing: border-box; border-top: 1px solid var(--dbm-line); font-size: 13px; }
+.DynamicBackgrounds-why > svg { flex: none; color: var(--dbm-rose); }
+.DynamicBackgrounds-whyLabel { flex: none; color: var(--dbm-text-muted); }
+.DynamicBackgrounds-whyText { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dbm-text); font-weight: 700; }
+.DynamicBackgrounds-whyText span { color: var(--dbm-text-muted); font-weight: 500; }
+
+.DynamicBackgrounds-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 18px;
+  border: 1px solid var(--dbm-edge);
+  border-radius: var(--dbm-radius-md);
+  background: var(--dbm-surface-raised);
+  color: var(--dbm-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+a.DynamicBackgrounds-btn { box-sizing: border-box; text-decoration: none; }
+.DynamicBackgrounds-btn.small { min-height: 30px; padding: 0 13px; font-size: 12px; }
+.DynamicBackgrounds-btn.primary { border-color: var(--dbm-accent); background: var(--dbm-accent); color: var(--dbm-on-accent); }
+.DynamicBackgrounds-btn:hover:not(:disabled) { border-radius: var(--dbm-radius-swap); border-color: var(--dbm-text); box-shadow: var(--dbm-glow); }
+.DynamicBackgrounds-btn:disabled { border: 1px dashed var(--dbm-edge); background: none; color: var(--dbm-text-muted); cursor: default; }
+.DynamicBackgrounds-btn:focus-visible,
+.DynamicBackgrounds-target:focus-visible,
+.DynamicBackgrounds-rowTool:focus-visible,
+.DynamicBackgrounds-pick:focus-visible,
+.DynamicBackgrounds-rules .DynamicBackgrounds-switch:focus-visible { outline: 2px solid var(--dbm-text); outline-offset: 3px; }
+
+.DynamicBackgrounds-order { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 0; list-style: none; color: var(--dbm-text-muted); font-size: 13px; }
+.DynamicBackgrounds-order li { display: inline-flex; align-items: center; gap: 6px; }
+.DynamicBackgrounds-order li + li::before { content: '\\203A' / ''; margin-right: 2px; font-size: 16px; }
+.DynamicBackgrounds-order li.on { color: var(--dbm-text); font-weight: 700; }
+.DynamicBackgrounds-order li.on svg { color: var(--dbm-rose); }
+
+.DynamicBackgrounds-day { position: relative; padding-top: 30px; }
+.DynamicBackgrounds-dayTrack { display: flex; gap: 3px; height: 46px; }
+.DynamicBackgrounds-daySeg { container-type: inline-size; position: relative; min-width: 0; display: flex; align-items: center; box-sizing: border-box; border: 1px solid var(--dbm-line); border-radius: 2px 14px; background: var(--dbm-field); color: var(--dbm-text-muted); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.DynamicBackgrounds-daySeg span { min-width: 0; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 57px) { .DynamicBackgrounds-daySeg span { display: none; } }
+.DynamicBackgrounds-daySeg.on { border: 2px solid transparent; background: linear-gradient(var(--dbm-surface-hover), var(--dbm-surface-hover)) padding-box, var(--dbm-rim) border-box; box-shadow: var(--dbm-glow); color: var(--dbm-text); }
+.DynamicBackgrounds-daySeg.rest { border: 1px dashed var(--dbm-edge); background: none; }
+.DynamicBackgrounds-dayNow { position: absolute; top: 0; z-index: 2; display: flex; align-items: center; gap: 5px; transform: translateX(-9px); color: var(--dbm-text); font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.DynamicBackgrounds-dayNow::before { content: ''; width: 18px; height: 16px; background: var(--dbm-rose); mask: var(--dbm-heart) center / contain no-repeat; }
+.DynamicBackgrounds-dayNow::after { content: ''; position: absolute; left: 8px; top: 19px; width: 2px; height: 57px; background: var(--dbm-text); }
+.DynamicBackgrounds-dayTicks { display: flex; justify-content: space-between; margin-top: 6px; color: var(--dbm-text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+.DynamicBackgrounds-ruleList { display: flex; flex-direction: column; gap: 10px; }
+.DynamicBackgrounds-rule { display: grid; grid-template-columns: 92px 20px minmax(0, 1fr) 32px; align-items: center; gap: 6px 10px; }
+.DynamicBackgrounds-arrow { display: grid; place-items: center; color: var(--dbm-text-muted); }
+.DynamicBackgrounds-rule > .DynamicBackgrounds-fieldNote,
+.DynamicBackgrounds-rule > .DynamicBackgrounds-saveFail { grid-column: 3 / -1; }
+.DynamicBackgrounds-rule .DynamicBackgrounds-fieldNote svg { vertical-align: -1px; }
+.DynamicBackgrounds-textInput.DynamicBackgrounds-timeInput { width: 92px; height: 44px; text-align: center; font-size: 15px; font-variant-numeric: tabular-nums; }
+.DynamicBackgrounds-target { display: flex; align-items: center; gap: 11px; min-width: 0; height: 44px; padding: 3px 12px 3px 4px; box-sizing: border-box; border: 1px solid var(--dbm-edge); border-radius: var(--dbm-radius-md); background: var(--dbm-field); color: var(--dbm-text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.DynamicBackgrounds-target > i { flex: none; display: grid; place-items: center; width: 56px; height: 34px; border-radius: 1px 12px; background: var(--dbm-surface-raised) center / cover; color: var(--dbm-text-muted); }
+.DynamicBackgrounds-target > b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.DynamicBackgrounds-target > span { flex: none; color: var(--dbm-text-muted); }
+.DynamicBackgrounds-target > svg { flex: none; margin-left: auto; color: var(--dbm-text-muted); }
+.DynamicBackgrounds-target.on { border: 2px solid transparent; background: linear-gradient(var(--dbm-surface-hover), var(--dbm-surface-hover)) padding-box, var(--dbm-rim) border-box; box-shadow: var(--dbm-glow); }
+.DynamicBackgrounds-target.rest { border: 1px dashed var(--dbm-edge); background: none; }
+.DynamicBackgrounds-tag { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--dbm-radius-sm); background: var(--dbm-text); color: #170712; font-style: normal; font-size: 11px; font-weight: 800; line-height: 16px; }
+.DynamicBackgrounds-rowTool { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--dbm-radius-ctl); background: none; color: var(--dbm-text-muted); cursor: pointer; }
+.DynamicBackgrounds-rowTool:hover { background: var(--dbm-surface-hover); color: var(--dbm-text); }
+.DynamicBackgrounds-sectionActions { display: flex; align-items: center; gap: 12px; }
+.DynamicBackgrounds-sectionActions span { color: var(--dbm-text-muted); font-size: 12px; }
+.DynamicBackgrounds-firstTime { margin-top: 14px; }
+.DynamicBackgrounds-sectionBody > .DynamicBackgrounds-firstTime { align-self: flex-start; margin-top: 0; }
+.DynamicBackgrounds-saveFail { display: flex; flex-direction: column; gap: 10px; }
+.DynamicBackgrounds-status { display: flex; align-items: flex-start; gap: 9px; color: var(--dbm-text); font-size: 13px; }
+.DynamicBackgrounds-status.bad > svg { flex: none; color: var(--dbm-danger-text); }
+.DynamicBackgrounds-status b { display: block; }
+.DynamicBackgrounds-status span { color: var(--dbm-text-muted); }
+.DynamicBackgrounds-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+
+.DynamicBackgrounds-rule.server { grid-template-columns: 214px 20px minmax(0, 1fr) 32px; }
+.DynamicBackgrounds-server { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--dbm-text); font-size: 13px; font-weight: 700; }
+.DynamicBackgrounds-server b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.DynamicBackgrounds-serverIcon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 2px 14px; background: center / cover; color: #fff; font-size: 14px; font-weight: 800; }
+.DynamicBackgrounds-serverIcon.unknown { box-sizing: border-box; border: 1px dashed var(--dbm-edge); color: var(--dbm-text); }
+.DynamicBackgrounds-status.warn > svg { flex: none; color: #f4c35a; }
+.DynamicBackgrounds-status.info > svg { flex: none; color: var(--dbm-cyan); }
+.DynamicBackgrounds-pick .DynamicBackgrounds-imageWrapper .DynamicBackgrounds-serverIcon { width: 64px; height: 64px; font-size: 20px; }
+
+.DynamicBackgrounds-pickerBar { display: flex; align-items: center; gap: 12px; padding: 4px 22px; }
+.DynamicBackgrounds-pickerBar .DynamicBackgrounds-seg { grid-template-columns: repeat(3, 1fr); }
+.DynamicBackgrounds-pickerBar .DynamicBackgrounds-segThumb { width: calc(33.333% - 1.333px); }
+.DynamicBackgrounds-pickerBar .DynamicBackgrounds-seg[data-pos="2"] .DynamicBackgrounds-segThumb { transform: translateX(200%); }
+.DynamicBackgrounds-pickerNote { padding: 6px 22px 0; }
+.DynamicBackgrounds-pickGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; gap: 16px; height: min(420px, calc(100vh - 180px)); overflow-y: auto; padding: 14px 22px 22px; box-sizing: border-box; }
+.DynamicBackgrounds-pick { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; color: var(--dbm-text); font: inherit; text-align: left; cursor: pointer; }
+.DynamicBackgrounds-pick .DynamicBackgrounds-imageWrapper { flex: none; width: 100%; color: var(--dbm-text-muted); }
+.DynamicBackgrounds-pickNone { grid-column: 1 / -1; }
 
 .DynamicBackgrounds-categoryStack {
   position: relative;
@@ -9394,6 +12938,310 @@ module.exports = meta => {
   .DynamicBackgrounds-imageWrapper:hover { translate: none; }
 }
 
+.DynamicBackgrounds-searchBox {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 38px;
+  padding: 0 5px 0 14px;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: var(--dbm-radius-ctl);
+  background: linear-gradient(var(--dbm-field), var(--dbm-field)) padding-box, var(--dbm-rim) border-box;
+  box-shadow: var(--dbm-glow);
+}
+.DynamicBackgrounds-searchBox > svg { flex: none; color: var(--dbm-text-muted); }
+.DynamicBackgrounds-searchBox input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--dbm-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+.DynamicBackgrounds-searchBox input::placeholder { color: var(--dbm-text-muted); }
+.DynamicBackgrounds-searchClose {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--dbm-radius-ctl);
+  background: var(--dbm-surface-raised);
+  color: var(--dbm-text);
+  cursor: pointer;
+}
+.DynamicBackgrounds-searchBox:focus-within,
+.DynamicBackgrounds-searchClose:focus-visible,
+.DynamicBackgrounds-textInput:focus-visible,
+.DynamicBackgrounds-editButton:focus-visible,
+.DynamicBackgrounds-save:focus-visible,
+.DynamicBackgrounds-focusStage:focus-visible { outline: 2px solid var(--dbm-text); outline-offset: 3px; }
+.DynamicBackgrounds-searchInfo {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px 12px 0;
+  color: var(--dbm-text-muted);
+  font-size: 13px;
+}
+.DynamicBackgrounds-searchInfo b { color: var(--dbm-text); }
+.DynamicBackgrounds-searchInfo.empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.DynamicBackgrounds-emptyTitle { overflow-wrap: anywhere; }
+.DynamicBackgrounds-gridWrapper > .DynamicBackgrounds-figure {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+  margin-bottom: 4px;
+}
+.DynamicBackgrounds-figure > .DynamicBackgrounds-imageWrapper { flex: none; }
+.DynamicBackgrounds-figureName {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--dbm-text);
+}
+.DynamicBackgrounds-figureName b,
+.DynamicBackgrounds-figureName span,
+.DynamicBackgrounds-figureOriginal { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.DynamicBackgrounds-figureName span { max-width: 43%; margin-left: auto; }
+.DynamicBackgrounds-figureName span,
+.DynamicBackgrounds-figureOriginal { color: var(--dbm-text-muted); font-size: 12px; }
+.DynamicBackgrounds-hit { background: none; color: inherit; text-decoration: underline 2px var(--dbm-rose); text-underline-offset: 2px; }
+.DynamicBackgrounds-ownMark {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: var(--dbm-radius-sm);
+  background: #0e0b14;
+  color: var(--dbm-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+.DynamicBackgrounds-ownMark svg { color: var(--dbm-rose); }
+.DynamicBackgrounds-rename {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  box-sizing: border-box;
+  border-radius: inherit;
+  background: rgba(6, 7, 14, 0.94);
+  cursor: default;
+}
+.DynamicBackgrounds-imageWrapper:has(.DynamicBackgrounds-rename) { min-height: 120px; transform: none; translate: none; }
+.DynamicBackgrounds-textInput {
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border: 1px solid var(--dbm-edge);
+  border-radius: var(--dbm-radius-ctl);
+  background: var(--dbm-field);
+  color: var(--dbm-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.DynamicBackgrounds-textInput.bad { border-color: var(--dbm-danger-text); }
+.DynamicBackgrounds-fieldNote {
+  margin: 0;
+  color: var(--dbm-text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.DynamicBackgrounds-fieldNote.bad { color: var(--dbm-danger-text); font-weight: 600; }
+.DynamicBackgrounds-rename .DynamicBackgrounds-confirmButtons { justify-content: flex-start; }
+.DynamicBackgrounds-renameCount { color: var(--dbm-text-muted); font-size: 11px; text-align: right; }
+.DynamicBackgrounds-save,
+.DynamicBackgrounds-editButton.primary {
+  border: 1px solid var(--dbm-accent);
+  border-radius: var(--dbm-radius-ctl);
+  background: var(--dbm-accent);
+  color: var(--dbm-on-accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.DynamicBackgrounds-save { padding: 5px 12px; }
+.DynamicBackgrounds-editButton {
+  min-height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--dbm-edge);
+  border-radius: var(--dbm-radius-md);
+  background: var(--dbm-surface-raised);
+  color: var(--dbm-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.DynamicBackgrounds-editButton.small { min-height: 30px; padding: 0 10px; font-size: 12px; }
+.DynamicBackgrounds-editButton:hover:not(:disabled),
+.DynamicBackgrounds-save:hover:not(:disabled),
+.DynamicBackgrounds-searchClose:hover { border-color: var(--dbm-text); box-shadow: var(--dbm-glow); }
+.DynamicBackgrounds-editButton:disabled,
+.DynamicBackgrounds-save:disabled {
+  border: 1px dashed var(--dbm-edge);
+  background: none;
+  color: var(--dbm-text-muted);
+  cursor: default;
+}
+.DynamicBackgrounds-focusEditor {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: clamp(16px, 2.4vw, 32px);
+  overflow: auto;
+  border: 0;
+  background: #080910;
+  color: var(--dbm-text);
+  font: inherit;
+  font-size: 14px;
+  color-scheme: dark;
+}
+.DynamicBackgrounds-focusHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin-bottom: 18px;
+}
+.DynamicBackgrounds-focusHead h2 { margin: 0; font-size: 22px; font-weight: 800; }
+.DynamicBackgrounds-focusHead span { color: var(--dbm-text-muted); overflow-wrap: anywhere; }
+.DynamicBackgrounds-focusLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 26%);
+  align-items: start;
+  gap: 20px 26px;
+}
+.DynamicBackgrounds-focusStage {
+  position: relative;
+  justify-self: center;
+  width: min(100%, calc(68vh * var(--ratio)));
+  aspect-ratio: var(--ratio);
+  padding: 0;
+  border: 0;
+  border-radius: var(--dbm-radius-lg);
+  background: var(--dbm-surface);
+  box-shadow: var(--dbm-glow-rest), 0 0 0 1px var(--dbm-edge);
+  cursor: crosshair;
+}
+.DynamicBackgrounds-focusStage img,
+.DynamicBackgrounds-focusStage::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.DynamicBackgrounds-focusStage::after,
+.DynamicBackgrounds-cut::before { content: ''; background: #000; opacity: var(--dim); }
+.DynamicBackgrounds-focusPoint {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  box-sizing: border-box;
+  translate: -50% -50%;
+  border: 2px solid #fff;
+  border-radius: var(--dbm-radius-md);
+  box-shadow: 0 0 0 2px #0e0b14, var(--dbm-glow);
+  color: var(--dbm-rose);
+  pointer-events: none;
+}
+.DynamicBackgrounds-focusPoint svg { filter: drop-shadow(0 1px 2px #0e0b14); }
+.DynamicBackgrounds-focusSide { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.DynamicBackgrounds-focusSide h3 { margin: 0; color: var(--dbm-text-muted); font-size: 13px; font-weight: 700; }
+.DynamicBackgrounds-cuts { display: grid; grid-template-columns: 1.6fr 0.72fr; gap: 12px; }
+.DynamicBackgrounds-cut {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: var(--ratio);
+  border-radius: var(--dbm-radius-md);
+  background-size: cover;
+  box-shadow: 0 0 0 1px var(--dbm-edge);
+}
+.DynamicBackgrounds-cut::before { position: absolute; inset: 0; }
+.DynamicBackgrounds-cut i { position: absolute; background: rgba(248, 244, 251, 0.33); border-radius: 1px 5px; }
+.DynamicBackgrounds-cut .rail { inset: 0 auto 0 0; width: 5%; }
+.DynamicBackgrounds-cut .line { inset: 8% auto auto 7%; width: 16%; height: 4%; }
+.DynamicBackgrounds-cut .composer { inset: auto 5% 7% 22%; height: 9%; }
+.DynamicBackgrounds-cutName { margin-top: 5px; color: var(--dbm-text-muted); font-size: 12px; }
+.DynamicBackgrounds-valueCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--dbm-radius-md);
+  background: var(--dbm-surface-raised);
+  box-shadow: inset 0 0 0 1px var(--dbm-line);
+}
+.DynamicBackgrounds-valueTop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.DynamicBackgrounds-valueTop > span { color: var(--dbm-text-muted); font-size: 12px; }
+.DynamicBackgrounds-valueTop button { margin-left: auto; }
+.DynamicBackgrounds-focusBar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
+.DynamicBackgrounds-focusBar > span { flex: 1 1 220px; }
+.DynamicBackgrounds-focusPlaceholder {
+  display: grid;
+  place-items: center;
+  min-height: 120px;
+  border: 1px solid var(--dbm-line);
+  border-radius: var(--dbm-radius-lg);
+  background: var(--dbm-surface-raised);
+  color: var(--dbm-text-muted);
+}
+.DynamicBackgrounds-focusPlaceholder.bad { border: 1px dashed var(--dbm-danger-text); color: var(--dbm-danger-text); }
+@media (max-width: 1099px) {
+  .DynamicBackgrounds-focusLayout { grid-template-columns: minmax(0, 1fr); }
+  .DynamicBackgrounds-focusSide { width: min(100%, 430px); justify-self: center; }
+}
+@media (forced-colors: active) {
+  .DynamicBackgrounds-searchBox,
+  .DynamicBackgrounds-focusStage,
+  .DynamicBackgrounds-focusPoint,
+  .DynamicBackgrounds-cut { border: 1px solid CanvasText; }
+}
+
 @supports (mask-composite: exclude) {
   .DynamicBackgrounds-popoutWrap[data-frame] .DynamicBackgrounds-imageWrapper::before {
     padding: 2px;
@@ -9726,6 +13574,113 @@ module.exports = meta => {
   .DynamicBackgrounds-quickMenu,
   .DynamicBackgrounds-dropOverlay.on .DynamicBackgrounds-dropFrame rect,
   .DynamicBackgrounds-dropOverlay.on .DynamicBackgrounds-dropPlus { animation: none; }
+}
+
+.DynamicBackgrounds-backup {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: min(760px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--dbm-line);
+  border-radius: var(--dbm-radius-lg);
+  background: var(--dbm-surface);
+  color: var(--dbm-text);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .8);
+  font: inherit;
+}
+.DynamicBackgrounds-backup::backdrop { background: rgba(8, 6, 13, .66); }
+.DynamicBackgrounds-fullHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 22px 12px;
+}
+.DynamicBackgrounds-fullHead h2,
+.DynamicBackgrounds-fullCard h3 { margin: 0; color: inherit; font-weight: 800; }
+.DynamicBackgrounds-fullHead h2 { font-size: 22px; }
+.DynamicBackgrounds-fullCard h3 { font-size: 17px; }
+.DynamicBackgrounds-fullColumns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding: 6px 22px 22px; }
+.DynamicBackgrounds-fullCard,
+.DynamicBackgrounds-fullState { display: flex; flex-direction: column; gap: 14px; }
+.DynamicBackgrounds-fullState { padding: 6px 22px 22px; }
+.DynamicBackgrounds-fullCard {
+  padding: 18px;
+  border-radius: var(--dbm-radius-card);
+  background: var(--dbm-surface-raised);
+  box-shadow: inset 0 0 0 1px var(--dbm-line);
+}
+.DynamicBackgrounds-fullCard > button { margin-top: auto; align-self: flex-start; }
+.DynamicBackgrounds-fullBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 16px;
+  border: 1px solid var(--dbm-edge);
+  border-radius: var(--dbm-radius-ctl);
+  background: var(--dbm-surface-raised);
+  color: var(--dbm-text);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.DynamicBackgrounds-fullHead .DynamicBackgrounds-fullBtn { min-height: 30px; }
+.DynamicBackgrounds-fullBtn.primary { border-color: var(--dbm-rose); background: var(--dbm-rose); color: #170712; }
+.DynamicBackgrounds-fullBtn:hover:enabled { border-color: var(--dbm-text); border-radius: var(--dbm-radius-swap); box-shadow: var(--dbm-glow); }
+.DynamicBackgrounds-fullBtn:focus-visible { outline: 2px solid var(--dbm-text); outline-offset: 3px; }
+.DynamicBackgrounds-fullBtn:disabled { border-style: dashed; color: var(--dbm-text-muted); background: var(--dbm-surface); cursor: default; }
+.DynamicBackgrounds-emptyActions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+.DynamicBackgrounds-emptyActions .DynamicBackgrounds-emptyButton { margin-top: 0; }
+.DynamicBackgrounds-fullPack { display: flex; align-items: center; gap: 18px; color: var(--dbm-text-muted); font-size: 13px; }
+.DynamicBackgrounds-fullPack b { color: var(--dbm-text); font-size: 22px; font-weight: 800; line-height: 1.15; }
+.DynamicBackgrounds-fullFan { position: relative; flex: none; width: 104px; height: 74px; }
+.DynamicBackgrounds-fullFan span {
+  position: absolute;
+  inset: 10px 0 0 12px;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: var(--dbm-radius-md);
+  background: var(--dbm-rim) border-box;
+  box-shadow: var(--dbm-glow-rest);
+}
+.DynamicBackgrounds-fullFan img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.DynamicBackgrounds-fullFan span:nth-child(1) { transform: translate(-12px, 2px) rotate(-7deg); }
+.DynamicBackgrounds-fullFan span:nth-child(2) { transform: translate(-6px, -4px) rotate(-3deg); }
+.DynamicBackgrounds-fullFan span:nth-child(3) { transform: translateY(-10px); }
+.DynamicBackgrounds-fullFan.empty span { border: 2px dashed var(--dbm-edge); background: var(--dbm-surface-raised); box-shadow: none; }
+.DynamicBackgrounds-fullLine,
+.DynamicBackgrounds-fullStatus { margin: 0; color: var(--dbm-text-muted); font-size: 13px; line-height: 1.45; }
+.DynamicBackgrounds-fullStatus { display: flex; gap: 10px; }
+.DynamicBackgrounds-fullStatus strong { color: var(--dbm-text); }
+.DynamicBackgrounds-fullStatus > span { min-width: 16px; text-align: center; font-size: 16px; font-weight: 800; }
+.DynamicBackgrounds-fullStatus.warn > span { color: #f0bc5e; }
+.DynamicBackgrounds-fullStatus.bad > span { color: var(--dbm-danger-text); }
+.DynamicBackgrounds-fullStatus.good > span { color: #7fe0a8; }
+.DynamicBackgrounds-fullStatus.info > span { color: var(--dbm-cyan); }
+.DynamicBackgrounds-fullActions { display: flex; flex-wrap: wrap; gap: 10px; }
+.DynamicBackgrounds-fullProgress > div:last-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  color: var(--dbm-text-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.DynamicBackgrounds-fullTrack { position: relative; height: 8px; margin: 5px 0; border-radius: 1px 5px; background: var(--dbm-field); box-shadow: 0 0 0 1px var(--dbm-line); }
+.DynamicBackgrounds-fullTrack i { display: block; width: var(--full-progress); height: 100%; border-radius: inherit; background: var(--dbm-rim); box-shadow: var(--dbm-glow-rest); }
+.DynamicBackgrounds-fullTrack b { position: absolute; top: -6px; left: var(--full-progress); width: 20px; height: 20px; transform: translateX(-50%); background: var(--dbm-text); mask: var(--dbm-heart) center / contain no-repeat; }
+.DynamicBackgrounds-fullTrack:not([aria-valuenow]) b { display: none; }
+@media (max-width: 580px) {
+  .DynamicBackgrounds-fullColumns { grid-template-columns: 1fr; }
+}
+@media (forced-colors: active) {
+  .DynamicBackgrounds-fullTrack i { background: Highlight; forced-color-adjust: none; }
 }
 
 .DynamicBackgrounds-exportOverlay {
@@ -10825,7 +14780,7 @@ input.DynamicBackgrounds-numField:focus-visible {
   pointer-events: none !important;
   transition: none !important;
 }
-[data-db-photo="bild"] > .DynamicBackgrounds-bgContainer { --dynbg-dimming: 0 !important; }
+[data-db-photo="bild"] > .DynamicBackgrounds-bgContainer { --dynbg-dimming: 0 !important; --dynbg-photo-dimming: 0; }
 [data-db-photo="bild"] > .DynamicBackgrounds-bgContainer::after { backdrop-filter: none !important; }
 .DynamicBackgrounds-bgContainer {
   --dynbg-filter: grayscale(var(--dynbg-grayscale, 0%)) contrast(var(--dynbg-contrast, 100%)) saturate(var(--dynbg-saturation, 100%));
@@ -10852,7 +14807,7 @@ input.DynamicBackgrounds-numField:focus-visible {
   transform: translate(0, 0) scale(1);
   background-size: cover;
   background-repeat: no-repeat;
-  background-position: calc(50% - var(--dynbg-position-x, 0%)) calc(50% - var(--dynbg-position-y, 0%));
+  background-position: var(--dynbg-layer-x, calc(50% - var(--dynbg-position-x, 0%))) var(--dynbg-layer-y, calc(50% - var(--dynbg-position-y, 0%)));
   transition:
     opacity var(--dynbg-transition-duration, 0ms) ease-out,
     transform var(--dynbg-transition-duration, 0ms) ease-out,
@@ -11085,7 +15040,7 @@ input.DynamicBackgrounds-numField:focus-visible {
   position: absolute;
   display: block;
   background-image: var(--bm-sch-bild);
-  background-position: calc(50% - var(--dynbg-position-x, 0%)) calc(50% - var(--dynbg-position-y, 0%));
+  background-position: var(--dynbg-layer-x, calc(50% - var(--dynbg-position-x, 0%))) var(--dynbg-layer-y, calc(50% - var(--dynbg-position-y, 0%)));
   background-size: cover;
   background-repeat: no-repeat;
 }
@@ -11756,112 +15711,6 @@ input.DynamicBackgrounds-numField:focus-visible {
     return `${Math.round(value * 10) / 10} ${units[index]}`;
   }
 
-  const IMAGE_HEAD_BYTES = 8192;
-
-  const matches = (bytes, offset, signature) =>
-    bytes.length >= offset + signature.length &&
-    [...signature].every((char, i) => bytes[offset + i] === char.charCodeAt(0));
-
-  const isBinaryByte = (byte) =>
-    byte <= 0x08 || byte === 0x0b || (byte >= 0x0e && byte <= 0x1a) || (byte >= 0x1c && byte <= 0x1f);
-
-  const hasBinaryByte = (bytes, start, end) => bytes.subarray(start, end).some(isBinaryByte);
-
-  const readUint32 = (bytes, offset, littleEndian) =>
-    new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(offset, littleEndian);
-
-  const DIB_HEADER_SIZES = [12, 16, 40, 52, 56, 64, 108, 124];
-
-  const isBmp = (bytes) => bytes.length >= 14 && matches(bytes, 0, 'BM')
-    && (readUint32(bytes, 6, true) === 0 || (bytes.length >= 18 && DIB_HEADER_SIZES.includes(readUint32(bytes, 14, true))));
-
-  const isAvif = (bytes) => {
-    if (bytes.length < 16 || !matches(bytes, 4, 'ftyp')) return false;
-    let size = readUint32(bytes, 0, false);
-    let start = 8;
-    if (size === 1) {
-      size = readUint32(bytes, 8, false) * 2 ** 32 + readUint32(bytes, 12, false);
-      start = 16;
-    } else if (size === 0) {
-      size = bytes.length;
-    }
-    if (size > IMAGE_HEAD_BYTES) return false;
-    const end = Math.min(size, bytes.length);
-    for (let offset = start; offset + 4 <= end; offset += offset === start ? 8 : 4) {
-      if (matches(bytes, offset, 'avif') || matches(bytes, offset, 'avis')) return true;
-    }
-    return false;
-  };
-
-  const decodeText = (bytes) => {
-    const littleEndian = bytes[0] === 0xff && bytes[1] === 0xfe;
-    const bigEndian = bytes[0] === 0xfe && bytes[1] === 0xff;
-    if (!littleEndian && !bigEndian) return new TextDecoder('utf-8').decode(bytes);
-    const units = bytes.slice(0, bytes.length - (bytes.length % 2));
-    if (bigEndian) {
-      for (let i = 0; i < units.length; i += 2) [units[i], units[i + 1]] = [units[i + 1], units[i]];
-    }
-    return new TextDecoder('utf-16le').decode(units);
-  };
-
-  const skipPast = (text, from, end) => {
-    const at = text.indexOf(end, from);
-    return at < 0 ? -1 : at + end.length;
-  };
-
-  const skipDoctype = (text, from) => {
-    let depth = 0;
-    let i = from;
-    while (i >= 0 && i < text.length) {
-      const char = text[i];
-      if (char === '"' || char === "'") i = skipPast(text, i + 1, char);
-      else if (text.startsWith('<!--', i)) i = skipPast(text, i + 4, '-->');
-      else if (text.startsWith('<?', i)) i = skipPast(text, i + 2, '?>');
-      else if (char === '>' && depth === 0) return i + 1;
-      else {
-        if (char === '[') depth++;
-        else if (char === ']') depth--;
-        i++;
-      }
-    }
-    return -1;
-  };
-
-  const isSvg = (bytes) => {
-    const text = decodeText(bytes);
-    const space = /\s*/y;
-    const doctype = /<!DOCTYPE\s+(?:svg:)?svg(?=[\s[>])/y;
-    let i = 0;
-    while (i >= 0) {
-      space.lastIndex = i;
-      space.exec(text);
-      i = space.lastIndex;
-      doctype.lastIndex = i;
-      if (text.startsWith('<!--', i)) i = skipPast(text, i + 4, '-->');
-      else if (text.startsWith('<?', i)) i = skipPast(text, i + 2, '?>');
-      else if (doctype.test(text)) i = skipDoctype(text, doctype.lastIndex);
-      else return /^<(?:svg:)?svg[\s/>]/.test(text.slice(i, i + 9));
-    }
-    return false;
-  };
-
-  const detectImageType = (input) => {
-    const bytes = input.subarray(0, IMAGE_HEAD_BYTES);
-    if (matches(bytes, 0, '\x89PNG\r\n\x1a\n')) return 'image/png';
-    if (matches(bytes, 0, '\xff\xd8\xff')) return 'image/jpeg';
-    if ((matches(bytes, 0, 'GIF87a') || matches(bytes, 0, 'GIF89a')) && bytes.length >= 13 && hasBinaryByte(bytes, 6, 13)) {
-      return 'image/gif';
-    }
-    if (matches(bytes, 0, 'RIFF') && matches(bytes, 8, 'WEBPVP') && hasBinaryByte(bytes, 4, 8)) return 'image/webp';
-    if (bytes.length >= 6 && matches(bytes, 0, '\0\0\x01\0') && (bytes[4] || bytes[5])) {
-      return 'image/x-icon';
-    }
-    if (isBmp(bytes)) return 'image/bmp';
-    if (isAvif(bytes)) return 'image/avif';
-    if (isSvg(bytes)) return 'image/svg+xml';
-    return '';
-  };
-
   async function bildEndung(blob) {
     const kopf = new Uint8Array(await blob.slice(0, IMAGE_HEAD_BYTES).arrayBuffer());
     return endungFuer(detectImageType(kopf) || blob.type);
@@ -11949,67 +15798,119 @@ input.DynamicBackgrounds-numField:focus-visible {
     return '#' + zwei(r) + zwei(g) + zwei(b);
   }
 
-  async function extractAccents(blob) {
-    const bitmap = await createImageBitmap(blob, { resizeWidth: 64, resizeQuality: 'low' });
-    const w = bitmap.width, h = bitmap.height;
+  function leseBildPixel(bild, w, h) {
     const canvas = (typeof OffscreenCanvas !== 'undefined')
       ? new OffscreenCanvas(w, h)
       : document.createElement('canvas');
     canvas.width = w; canvas.height = h;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(bitmap, 0, 0);
-    bitmap.close?.();
-    const { data } = ctx.getImageData(0, 0, w, h);
+    ctx.drawImage(bild, 0, 0, w, h);
+    return { data: ctx.getImageData(0, 0, w, h).data, w, h };
+  }
 
-    const FAECHER = 24;
-    const punkte = new Float64Array(FAECHER);
-    const summeS = new Float64Array(FAECHER);
-    const summeL = new Float64Array(FAECHER);
-    const anzahl = new Float64Array(FAECHER);
+  async function bildPixel(blob, groesse = 64, htmlBild = false) {
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(blob, { resizeWidth: groesse, resizeHeight: groesse, resizeQuality: 'low' });
+    } catch (error) {
+      if (!htmlBild) throw error;
+      const adresse = URL.createObjectURL(blob);
+      try {
+        const bild = new Image();
+        bild.src = adresse;
+        await bild.decode();
+        return leseBildPixel(bild, groesse, groesse);
+      } finally { URL.revokeObjectURL(adresse); }
+    }
+    try { return leseBildPixel(bitmap, bitmap.width, bitmap.height); }
+    finally { bitmap.close?.(); }
+  }
 
+  async function bildHelligkeit(blob) {
+    const { data } = await bildPixel(blob, 32, true);
+    let summe = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const hell = 0.2126 * linearesRGB(data[i]) + 0.7152 * linearesRGB(data[i + 1]) + 0.0722 * linearesRGB(data[i + 2]);
+      summe += hell * data[i + 3] / 255;
+    }
+    return data.length ? summe / (data.length / 4) : 0;
+  }
+
+  async function extractAccents(blob) {
+    const { data, w, h } = await bildPixel(blob);
+    const farben = Array.from({ length: 360 }, () => ({ anzahl: 0, h: 0, s: 0, l: 0 }));
     for (let i = 0; i < data.length; i += 4) {
       if (data[i + 3] < 128) continue;
       const [hue, s, l] = rgbToHsl(data[i], data[i + 1], data[i + 2]);
       if (l < 0.12 || l > 0.92 || s < 0.12) continue;
-      const f = Math.min(FAECHER - 1, Math.floor(hue / (360 / FAECHER)));
-      punkte[f] += 0.5 + s;
-      summeS[f] += s; summeL[f] += l; anzahl[f]++;
+      const grad = Math.floor(hue);
+      const fach = farben[grad];
+      fach.anzahl++;
+      fach.h += hue - grad;
+      fach.s += s;
+      fach.l += l;
     }
 
-    let erste = -1;
-    for (let f = 0; f < FAECHER; f++) if (erste < 0 || punkte[f] > punkte[erste]) erste = f;
-    if (erste < 0 || punkte[erste] === 0) return null;
+    const mindestAnzahl = Math.ceil(w * h * 0.01);
+    const erste = findeAkzent(farben, mindestAnzahl);
+    if (!erste) return null;
+    const [hue, saettigung, helligkeit] = lesbarerAkzent(erste);
+    const zweite = findeAkzent(farben, mindestAnzahl, hue, 60)
+      || findeAkzent(farben, mindestAnzahl, hue, 8)
+      || [hue, saettigung, helligkeit + (helligkeit > 0.68 ? -0.16 : 0.16)];
+    return [hslToHex(hue, saettigung, helligkeit), hslToHex(...lesbarerAkzent(zweite))];
+  }
 
-    let zweite = -1;
-    for (let f = 0; f < FAECHER; f++) {
-      if (punkte[f] === 0) continue;
-      const abstand = Math.abs(f - erste);
-      if (Math.min(abstand, FAECHER - abstand) < 4) continue;
-      if (zweite < 0 || punkte[f] > punkte[zweite]) zweite = f;
+  function findeAkzent(farben, mindestAnzahl, abstandVon, mindestAbstand) {
+    let beste = null, groesste = mindestAnzahl - 1;
+    for (let mitte = 0; mitte < 360; mitte++) {
+      let anzahl = 0, peak = null;
+      for (let delta = -15; delta <= 15; delta++) {
+        const grad = (mitte + delta + 360) % 360;
+        const fach = farben[grad];
+        if (!fach.anzahl) continue;
+        const hue = grad + fach.h / fach.anzahl;
+        const abstand = Math.abs(hue - abstandVon);
+        if (mindestAbstand && Math.min(abstand, 360 - abstand) < mindestAbstand) continue;
+        anzahl += fach.anzahl;
+        if (!peak || fach.anzahl > peak.anzahl) peak = { fach, hue, anzahl: fach.anzahl };
+      }
+      if (!peak || anzahl < mindestAnzahl || anzahl < groesste) continue;
+      if (anzahl === groesste && (peak.anzahl < beste.anzahl || (peak.anzahl === beste.anzahl && peak.hue >= beste.hue))) continue;
+      groesste = anzahl;
+      beste = peak;
     }
-
-    const ausFach = f => {
-      const hue = (f + 0.5) * (360 / FAECHER);
-      const s = Math.min(0.95, Math.max(0.55, summeS[f] / anzahl[f]));
-      const l = Math.min(0.75, Math.max(0.55, summeL[f] / anzahl[f]));
-      return [hue, s, l];
-    };
-
-    const [h1, s1, l1] = ausFach(erste);
-    const [h2, s2, l2] = zweite >= 0 ? ausFach(zweite) : [h1 + 150, s1, l1];
-    return [hslToHex(h1, s1, l1), hslToHex(h2, s2, l2)];
+    return beste && [beste.hue, beste.fach.s / beste.anzahl, beste.fach.l / beste.anzahl];
   }
 
   const accentCache = new Map();
   const ACCENT_CACHE_MAX = 200;
   let letzteAccentQuelle = null, accentVerwerfungen = 0;
 
+  function linearesRGB(kanal) {
+    const v = kanal / 255;
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  }
+
   function luminanz(hex) {
-    const [r, g, b] = [1, 3, 5].map(i => {
-      const v = parseInt(hex.slice(i, i + 2), 16) / 255;
-      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-    });
+    const [r, g, b] = [1, 3, 5].map(i => linearesRGB(parseInt(hex.slice(i, i + 2), 16)));
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  const akzentMindestLuminanz = 3 * (luminanz('#12121a') + 0.05) - 0.05;
+
+  function lesbarerAkzent([hue, saettigung, helligkeit]) {
+    if (luminanz(hslToHex(hue, saettigung, helligkeit)) >= akzentMindestLuminanz) {
+      return [hue, saettigung, helligkeit];
+    }
+
+    let unten = helligkeit, oben = 1;
+    for (let i = 0; i < 10; i++) {
+      const mitte = (unten + oben) / 2;
+      if (luminanz(hslToHex(hue, saettigung, mitte)) >= akzentMindestLuminanz) oben = mitte;
+      else unten = mitte;
+    }
+    return [hue, saettigung, oben];
   }
 
   function kontrastFarbe(hex) {
@@ -12030,34 +15931,35 @@ input.DynamicBackgrounds-numField:focus-visible {
 
   function writeAccents(farben) {
     DOM.removeStyle('DynamicBackgrounds-accent');
+    if (!farben) return;
     DOM.addStyle('DynamicBackgrounds-accent',
       `:root { --db-accent-1: ${farben[0]}; --db-accent-2: ${farben[1]}; --db-accent-1-contrast: ${kontrastFarbe(farben[0])}; --db-accent-2-contrast: ${kontrastFarbe(farben[1])}; }`);
   }
 
-  function publishAccents(src) {
+  async function publishAccents(src) {
     if (!src || src === letzteAccentQuelle) return;
     letzteAccentQuelle = src;
 
-    const bekannt = accentCache.get(src);
-    if (bekannt) { accentToken++; writeAccents(bekannt); return; }
-
     const token = ++accentToken;
+    if (accentCache.has(src)) {
+      writeAccents(accentCache.get(src));
+      return;
+    }
+
     const verwerfungen = accentVerwerfungen;
-    (async () => {
-      try {
-        const blob = await (await fetch(src)).blob();
-        const farben = await extractAccents(blob);
-        if (!farben) return;
-
-        if (verwerfungen !== accentVerwerfungen) return;
-        if (accentCache.size >= ACCENT_CACHE_MAX) accentCache.delete(accentCache.keys().next().value);
-        accentCache.set(src, farben);
-
-        if (token !== accentToken) return;
-        writeAccents(farben);
-      } catch (e) {
-      }
-    })();
+    try {
+      const antwort = await fetch(src);
+      if (!antwort.ok) throw new Error('HTTP ' + antwort.status);
+      const farben = await extractAccents(await antwort.blob());
+      if (verwerfungen !== accentVerwerfungen) return;
+      if (accentCache.size >= ACCENT_CACHE_MAX) accentCache.delete(accentCache.keys().next().value);
+      accentCache.set(src, farben);
+      if (token === accentToken) writeAccents(farben);
+    } catch (e) {
+      if (token !== accentToken || verwerfungen !== accentVerwerfungen) return;
+      letzteAccentQuelle = null;
+      writeAccents(null);
+    }
   }
 
   // Kein @layer, sonst gewinnt Discord; kein !important, sonst verlieren Themes.
@@ -12078,12 +15980,52 @@ input.DynamicBackgrounds-numField:focus-visible {
     `);
   }
 
+  async function istAnimiertesPng(blob, kopf) {
+    let offset = 8;
+    for (let n = 0; n < 128 && offset + 8 <= blob.size; n++) {
+      const teil = offset + 8 <= kopf.length ? kopf.subarray(offset, offset + 8)
+        : new Uint8Array(await blob.slice(offset, offset + 8).arrayBuffer());
+      if (matches(teil, 4, 'acTL')) return true;
+      if (matches(teil, 4, 'IDAT')) return false;
+      offset += 12 + readUint32(teil, 0, false);
+    }
+    return offset + 8 <= blob.size ? true : null;
+  }
+
+  async function animationAusBildkopf(blob, kopf, typ) {
+    if (typ === 'image/gif' || typ === 'image/apng') return true;
+    if (typ === 'image/webp') {
+      if (!matches(kopf, 8, 'WEBP')) return null;
+      return matches(kopf, 12, 'VP8X') && (kopf[20] & 2) !== 0;
+    }
+    if (typ === 'image/png') {
+      return matches(kopf, 0, '\x89PNG\r\n\x1a\n') ? istAnimiertesPng(blob, kopf) : null;
+    }
+    if (typ === 'image/avif') {
+      if (hatAvifMarke(kopf, 'avis', 'msf1')) return true;
+      return hatAvifMarke(kopf, 'avif') ? false : null;
+    }
+    return false;
+  }
+
+  const animationsCache = new WeakMap();
+  async function istAnimiertesBild(blob) {
+    if (animationsCache.has(blob)) return animationsCache.get(blob);
+    const kopf = new Uint8Array(await blob.slice(0, IMAGE_HEAD_BYTES).arrayBuffer());
+    const animiert = (await animationAusBildkopf(blob, kopf, detectImageType(kopf) || blob.type)) === true;
+    animationsCache.set(blob, animiert);
+    return animiert;
+  }
+
   async function optimizeNewUpload(blob, filename) {
+    let imageBitmap;
     try {
       if (!blob || !blob.type || !blob.type.startsWith('image/')) return blob;
-      if (blob.type === 'image/gif' || blob.type === 'image/svg+xml' || blob.type === 'image/x-icon') return blob;
+      const kopf = new Uint8Array(await blob.slice(0, IMAGE_HEAD_BYTES).arrayBuffer());
+      const typ = detectImageType(kopf) || blob.type;
+      if (typ === 'image/svg+xml' || typ === 'image/x-icon' || await animationAusBildkopf(blob, kopf, typ) !== false) return blob;
 
-      const imageBitmap = await createImageBitmap(blob);
+      imageBitmap = await createImageBitmap(blob);
       const width = imageBitmap.width;
       const height = imageBitmap.height;
 
@@ -12094,19 +16036,20 @@ input.DynamicBackgrounds-numField:focus-visible {
       ctx.drawImage(imageBitmap, 0, 0, width, height);
 
       const QUALITY = 0.995;
+      let out;
       if (canvas.convertToBlob) {
-        const out = await canvas.convertToBlob({ type: 'image/webp', quality: QUALITY });
-        try { if (filename && typeof File !== 'undefined') return new File([out], filename.replace(/\.[^.]+$/, '.webp'), { type: out.type }); } catch (e) {}
-        return out;
+        out = await canvas.convertToBlob({ type: 'image/webp', quality: QUALITY });
       } else if (canvas.toBlob) {
-        const out = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', QUALITY));
-        try { if (filename && typeof File !== 'undefined') return new File([out], filename.replace(/\.[^.]+$/, '.webp'), { type: out.type }); } catch (e) {}
-        return out || blob;
+        out = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', QUALITY));
       }
-      return blob;
+      if (!out?.size || out.size >= blob.size || out.type !== 'image/webp') return blob;
+      if (filename && typeof File !== 'undefined') return new File([out], filename.replace(/\.[^.]+$/, '.webp'), { type: out.type });
+      return out;
     } catch (e) {
       console.warn('[DynamicBackgrounds] optimizeNewUpload failed', e);
       return blob;
+    } finally {
+      imageBitmap?.close?.();
     }
   }
 
@@ -12167,10 +16110,7 @@ input.DynamicBackgrounds-numField:focus-visible {
       if (timer !== scheduled) return;
       if (document.hidden && changedWhileHidden) return;
 
-      const settings = runtime.settings.slideshow;
-      const selection = diashowBilder(runtime._cachedImages, settings, privacy.sperre);
-      const next = waehleNaechstes(selection, settings.shuffle);
-      if (!next || !wechsleBild(next.id)) return;
+      if (!steuerung.melde('takt')) return;
 
       changedWhileHidden = document.hidden;
       notify();
@@ -12343,23 +16283,27 @@ input.DynamicBackgrounds-numField:focus-visible {
     return { anwenden, stoppe };
   }();
 
+  const bildHashes = new WeakMap();
+  function bildHash(blob) {
+    if (!bildHashes.has(blob)) {
+      const auftrag = blob.arrayBuffer().then(d => crypto.subtle.digest('SHA-256', d))
+        .then(d => [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''));
+      bildHashes.set(blob, auftrag);
+      auftrag.catch(() => bildHashes.delete(blob));
+    }
+    return bildHashes.get(blob);
+  }
+
   const glutDaten = function () {
     let alle = null;
-    const hashes = new WeakMap();
     function lies() {
       if (alle) return alle;
       const neu = {};
       for (const [k, v] of Object.entries(Data.load(meta.slug, 'ember') || {})) { const e = leseGlut(v); if (e) neu[k] = e; }
       return alle = neu;
     }
-    function hash(blob) {
-      if (!hashes.has(blob)) hashes.set(blob, blob.arrayBuffer().then(d => crypto.subtle.digest('SHA-256', d)).then(d => [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('')));
-      const p = hashes.get(blob);
-      p.catch(() => hashes.delete(blob));
-      return p;
-    }
     return {
-      hash,
+      hash: bildHash,
       hatWelche: () => Object.keys(lies()).length > 0,
       figuren: () => Object.values(lies()).reduce((n, e) => n + e.punkte.length, 0),
       zahlen() {
@@ -12376,6 +16320,7 @@ input.DynamicBackgrounds-numField:focus-visible {
       },
       fuer: h => lies()[h] || null,
       setze(h, eintrag) {
+        if (vollSchreibsperre) return;
         alle = null;
         const e = leseGlut(eintrag), neu = { ...lies() };
         if (!e && neu[h]) Data.save(meta.slug, 'emberRemoved', { ...Data.load(meta.slug, 'emberRemoved'), [h]: neu[h] });
@@ -12384,12 +16329,14 @@ input.DynamicBackgrounds-numField:focus-visible {
         alle = neu;
       },
       leereAlle() {
+        if (vollSchreibsperre) return;
         alle = null;
         Data.save(meta.slug, 'emberRemoved', { ...Data.load(meta.slug, 'emberRemoved'), ...lies() });
         Data.save(meta.slug, 'ember', {});
         alle = {};
       },
       reglerFuerAlle(o) {
+        if (vollSchreibsperre) return;
         alle = null;
         const alt = lies(), neu = {};
         Data.save(meta.slug, 'emberBefore', alt);
@@ -12424,8 +16371,8 @@ input.DynamicBackgrounds-numField:focus-visible {
     }
     function setzeWerte() { if (eintrag) flaeche?.sende(werte(eintrag.o)); }
     function punkte() {
-      const s = box.style, z = n => parseFloat(s.getPropertyValue(n)) || 0, e = wahl();
-      return glutAufFlaeche(eintrag, (box.clientWidth || 16) / (box.clientHeight || 9), 50 - z('--dynbg-position-x'), 50 - z('--dynbg-position-y'), e.exhale, GLUT_GRENZEN.interval.standard, e.glow, glutExtras());
+      const { x, y } = backgroundStage.aktiveWerte(), e = wahl();
+      return glutAufFlaeche(eintrag, (box.clientWidth || 16) / (box.clientHeight || 9), x, y, e.exhale, GLUT_GRENZEN.interval.standard, e.glow, glutExtras());
     }
     function melde() { flaeche?.sende({ pause: document.visibilityState !== 'visible' || (!eintrag && !ruhe) }); }
     function passeAn() {
@@ -12931,7 +16878,7 @@ input.DynamicBackgrounds-numField:focus-visible {
     let ac = null, canvas = null, worker = null, box = null, nr = 0, unmoeglich = false;
     let bereit = null;
     let ladeNr = 0, laufKat = null, anlauf = null, folge = null;
-    const abdunklung = () => (box && parseFloat(getComputedStyle(box).getPropertyValue('--dynbg-dimming'))) || 0;
+    const abdunklung = dunkel => box?.parentElement?.getAttribute('data-db-photo') === 'bild' ? 0 : dunkel;
     const gewaehlt = () => {
       const t = runtime.settings?.transition;
       return !unmoeglich && !!t?.enabled && t.type === 'smoke' && !prefersReducedMotion();
@@ -12968,7 +16915,7 @@ input.DynamicBackgrounds-numField:focus-visible {
       canvas.className = 'DynamicBackgrounds-smokeCanvas';
       ac = new AbortController();
       try {
-        const quelle = 'const befehl=(' + bildRauchLaeufer + ')(' + bildRauchMotor + ',f=>requestAnimationFrame(f),i=>cancelAnimationFrame(i),m=>postMessage(m));onmessage=e=>befehl(e.data);';
+        const quelle = 'const ausschnitt=' + ausschnitt + ';const befehl=(' + bildRauchLaeufer + ')(' + bildRauchMotor + ',f=>requestAnimationFrame(f),i=>cancelAnimationFrame(i),m=>postMessage(m));onmessage=e=>befehl(e.data);';
         const url = URL.createObjectURL(new Blob([quelle], { type: 'text/javascript' }));
         try { worker = new Worker(url); } finally { URL.revokeObjectURL(url); }
         const meiner = worker;
@@ -13026,14 +16973,14 @@ input.DynamicBackgrounds-numField:focus-visible {
       if (!worker || !box || !alt || !gewaehlt() || !(dauerMs > 0) || bereit?.src !== alt || document.visibilityState !== 'visible' || privacy.sperre(bereit.kat)) return halt();
       const { bitmap, kat } = bereit;
       bereit = null;
-      const stil = box.style, zahl = name => parseFloat(stil.getPropertyValue(name)) || 0;
+      const werte = backgroundStage.aktiveWerte();
       raeume();
       passeAn();
       laufKat = kat ?? FALLBACK_CATEGORY;
       box.setAttribute('data-rauch', 'wartet');
-      let dunkel = abdunklung();
-      folge = setInterval(() => { const d = abdunklung(); if (d !== dunkel) worker?.postMessage({ dunkel: dunkel = d }); }, 50);
-      worker.postMessage({ nr: ++nr, beginne: { bild: bitmap, dauer: dauerMs / 1000, dunkel, x: 50 - zahl('--dynbg-position-x'), y: 50 - zahl('--dynbg-position-y') } }, [bitmap]);
+      let dunkel = abdunklung(werte.dunkel);
+      folge = setInterval(() => { const d = abdunklung(werte.dunkel); if (d !== dunkel) worker?.postMessage({ dunkel: dunkel = d }); }, 50);
+      worker.postMessage({ nr: ++nr, beginne: { bild: bitmap, dauer: dauerMs / 1000, dunkel, x: werte.x, y: werte.y } }, [bitmap]);
       anlauf = setTimeout(halt, Math.min(ANLAUF_MS, dauerMs));
     }
     function halt() {
@@ -13059,13 +17006,14 @@ input.DynamicBackgrounds-numField:focus-visible {
       laeufe.delete(lauf);
       if (!laeufe.size) lauf.box.removeAttribute('data-scherben');
     }
-    function beginne(box, bild, kat, dauerMs) {
+    function beginne(box, bild, kat, dauerMs, werte) {
       if (!box || !bild || !(dauerMs > 0) || prefersReducedMotion() || document.visibilityState !== 'visible') return false;
       const b = box.clientWidth, h = box.clientHeight;
       if (!b || !h) return false;
       const wurzel = document.createElement('div');
       wurzel.className = 'DynamicBackgrounds-scherben';
       wurzel.setAttribute('aria-hidden', 'true');
+      setzeBildStil(wurzel, werte);
       wurzel.style.setProperty('--bm-sch-bild', bild);
       let ende = 0;
       for (const s of scherbenPlan(b, h, Math.floor(Math.random() * 1e9))) {
@@ -13466,10 +17414,12 @@ input.DynamicBackgrounds-numField:focus-visible {
   const backgroundStage = (() => {
     const NEEDLE = '"disable-adaptive-theme":';
     const FADE_MARGIN = 80;
-    const layerCategory = new WeakMap();
+    const layerBild = new WeakMap();
+    const helligkeiten = new WeakMap();
 
     let container = null;
     let current = { src: '', category: null };
+    let bildInMessung = null;
     let held = false;
     let fadeTimer = null;
     let restoreTimer = null;
@@ -13488,22 +17438,65 @@ input.DynamicBackgrounds-numField:focus-visible {
     };
 
     const layers = () => [container.children[0], container.children[1]];
+    const aktiveEbene = () => container && layers().find(layer => layer.classList.contains('active'));
 
     const imageValue = (src) => {
-      const shade = 'rgba(0, 0, 0, var(--dynbg-dimming, 0))';
+      const shade = 'rgba(0, 0, 0, var(--dynbg-photo-dimming, var(--dynbg-layer-dimming, var(--dynbg-dimming, 0))))';
       const url = String(src).replace(/["\\]/g, '\\$&').replace(/\r\n?|\n|\f/g, '\\a ');
       return `linear-gradient(${shade}, ${shade}), url("${url}")`;
     };
 
-    const fillLayer = (layer, src, category) => {
-      layer.style.backgroundImage = imageValue(src);
-      layerCategory.set(layer, category);
+    const werteFuer = bild => {
+      const adjustment = { ...runtime.settings?.adjustment };
+      for (const key of BILD_REGLER) {
+        const wert = parseFloat(container?.style.getPropertyValue(ANPASSUNGEN[key].variable));
+        if (Number.isFinite(wert)) adjustment[key] = wert;
+      }
+      const gemessen = helligkeiten.get(bild?.image);
+      return bildWerte(gemessen == null ? bild : { ...bild, hell: gemessen }, { adjustment });
+    };
+
+    const aktiveWerte = () => layerBild.get(aktiveEbene())?.werte ?? werteFuer(null);
+
+    function aktualisiereBild(bild) {
+      if (bild && current.bild?.id !== bild.id) return;
+      if (bild) current.bild = bild;
+      const layer = aktiveEbene();
+      if (!current.src || layerBild.get(layer) !== current || privacy.sperre(current.category)) return;
+      current.werte = werteFuer(current.bild);
+      setzeBildStil(layer, current.werte);
+      if (bild) glut.passeAn();
+      messeBild();
+    }
+
+    function messeBild() {
+      const bild = current.bild, datei = bild?.image;
+      if (!container || !current.src || runtime.settings.adjustment.autoDimming !== true || privacy.sperre(current.category) ||
+          imBereich(bild?.dunkel, 1) || imBereich(bild?.hell, 1) ||
+          !(datei instanceof Blob) || bildInMessung || helligkeiten.has(datei)) return;
+      bildInMessung = datei;
+      bildHelligkeit(datei).catch(() => null).then(hell => {
+        helligkeiten.set(datei, hell);
+        bildInMessung = null;
+        if (current.bild?.image === datei && runtime.settings.adjustment.autoDimming === true) aktualisiereBild();
+        else messeBild();
+      });
+    }
+
+    const fillLayer = (layer, ansicht) => {
+      ansicht.werte = werteFuer(ansicht.bild);
+      setzeBildStil(layer, ansicht.werte);
+      layer.style.backgroundImage = imageValue(ansicht.src);
+      layerBild.set(layer, ansicht);
     };
 
     const emptyLayer = layer => {
       layer.style.backgroundImage = '';
       layer.classList.remove('active');
-      layerCategory.delete(layer);
+      layer.style.removeProperty('--dynbg-layer-x');
+      layer.style.removeProperty('--dynbg-layer-y');
+      layer.style.removeProperty('--dynbg-layer-dimming');
+      layerBild.delete(layer);
     };
 
     const stopRestore = () => {
@@ -13530,7 +17523,8 @@ input.DynamicBackgrounds-numField:focus-visible {
       const { transform, opacity } = getComputedStyle(layer);
       copy.classList.remove('active');
       Object.assign(copy.style, { transform, opacity, transition: 'none', zIndex: '-1' });
-      layerCategory.set(copy, layerCategory.get(layer));
+      const ansicht = layerBild.get(layer);
+      if (ansicht) layerBild.set(copy, ansicht);
       heldLayers.add(copy);
       container.appendChild(copy);
     };
@@ -13565,7 +17559,7 @@ input.DynamicBackgrounds-numField:focus-visible {
       // Bild vor allem anderen setzen: Sobald der Stil berechnet ist, würde es eingeblendet.
       if (src) {
         const [first] = layers();
-        fillLayer(first, src, category);
+        fillLayer(first, current);
         first.classList.add('active');
       }
       applyValues();
@@ -13573,7 +17567,10 @@ input.DynamicBackgrounds-numField:focus-visible {
       setFxFlags();
       uebergangsTextur.anwenden();
       prepareSmoke();
-      if (src) glut.zeige(src, 0);
+      if (src) {
+        glut.zeige(src, 0);
+        messeBild();
+      }
       atmosphaere.anwenden(container);
       parallax.anwenden();
     };
@@ -13607,7 +17604,7 @@ input.DynamicBackgrounds-numField:focus-visible {
       );
     };
 
-    const paint = (src, category, previous, ms) => {
+    const paint = (src, category, previous, ms, profilwechsel = false) => {
       const fresh = src !== previous;
       const type = container.getAttribute('data-transition');
       const width = container.clientWidth;
@@ -13620,12 +17617,13 @@ input.DynamicBackgrounds-numField:focus-visible {
       if (sized && type === 'heart') {
         container.style.setProperty('--bm-herz-r', `${herzEndgroesse(width, height)}px`);
       }
-      if (fresh) bildRauch.beginne(previous, ms);
+      if (fresh || (profilwechsel && ms > 0)) bildRauch.beginne(previous, ms);
       if (sized && type === 'pixel') {
         container.style.setProperty('--bm-px-t', `${pixelTexel(width, height)}px`);
       }
-      if (sized && type === 'shatter' && fresh && previous && active) {
-        scherben.beginne(container, active.style.backgroundImage, layerCategory.get(active), ms);
+      if (sized && type === 'shatter' && (fresh || (profilwechsel && ms > 0)) && previous && active) {
+        const ansicht = layerBild.get(active);
+        if (ansicht) scherben.beginne(container, active.style.backgroundImage, ansicht.category, ms, ansicht.werte);
       }
 
       const slides = !hidden && ms > 0 && (type === 'slide' || type === 'slideup');
@@ -13636,14 +17634,14 @@ input.DynamicBackgrounds-numField:focus-visible {
       stopFade();
       if (hidden) {
         const target = active ?? first;
-        fillLayer(target, src, category);
+        fillLayer(target, current);
         target.classList.add('active');
       } else {
         const next = active === first ? second : first;
         if (ms > 0) container.setAttribute('data-fading', '');
         if (sized && type === 'heart') herzStart(next);
         if (sized && type === 'ink') tintenStart(next, width, height);
-        fillLayer(next, src, category);
+        fillLayer(next, current);
         if (interrupted) next.style.transition = 'none';
         next.removeAttribute('data-raus');
         // Erzwingt den Ausgangsstil, ohne ihn gäbe es keinen Übergang.
@@ -13656,6 +17654,8 @@ input.DynamicBackgrounds-numField:focus-visible {
       }
 
       if (fresh) glut.zeige(src, ms);
+      else glut.passeAn();
+      messeBild();
       if (ms > 0 && bildRauch.stand().bereit !== src) bildRauch.merke(src, category);
     };
 
@@ -13663,7 +17663,7 @@ input.DynamicBackgrounds-numField:focus-visible {
       category ??= FALLBACK_CATEGORY;
       if (!src || privacy.sperre(category)) return;
       const previous = current.src;
-      current = { src, category };
+      current = { src, category, bild: options.bild };
       publishAccents(src);
 
       if (container) {
@@ -13685,6 +17685,25 @@ input.DynamicBackgrounds-numField:focus-visible {
       themeOverride.show(src, category);
     };
 
+    function profilAnwenden() {
+      if (!container) return;
+      clearTimeout(anpassenTimer);
+      container.removeAttribute('data-adjusting');
+      applyValues();
+      applyAmbientSpeed(runtime.settings.transition.ambientSpeed);
+      setFxFlags();
+      uebergangsTextur.anwenden();
+      prepareSmoke();
+      if (current.src && !privacy.sperre(current.category)) {
+        // Keep the outgoing layer's focus and dimming while the new layer comes in.
+        const vorher = current;
+        current = { ...vorher };
+        paint(current.src, current.category, vorher.src, prefersReducedMotion() ? 0 : activeDuration(), true);
+      }
+      atmosphaere.anwenden(container);
+      parallax.anwenden();
+    }
+
     const remove = () => {
       current = { src: '', category: null };
       stopRestore();
@@ -13702,9 +17721,10 @@ input.DynamicBackgrounds-numField:focus-visible {
     const clearLocked = () => {
       if (container) {
         for (const layer of layers()) {
-          if (layerCategory.has(layer) && privacy.sperre(layerCategory.get(layer))) emptyLayer(layer);
+          const ansicht = layerBild.get(layer);
+          if (ansicht && privacy.sperre(ansicht.category)) emptyLayer(layer);
         }
-        dropHeld(copy => privacy.sperre(layerCategory.get(copy)));
+        dropHeld(copy => privacy.sperre(layerBild.get(copy)?.category));
       }
       if (current.src && privacy.sperre(current.category)) current = { src: '', category: null };
       bildRauch.saeubere();
@@ -13757,27 +17777,30 @@ input.DynamicBackgrounds-numField:focus-visible {
       container: () => container,
       currentSrc: () => current.src,
       currentCategory: () => current.category,
+      currentView: () => current,
+      aktiveWerte,
+      aktualisiereBild,
       clearLocked,
       holdDuration,
       applyDuration,
+      profilAnwenden,
       duration,
       prepareSmoke
     };
   })();
 
   const backgroundLayer = function () {
-    let previewBackup = null, previewBackupKat = null;
+    let previewBackup = null;
 
-    function previewImage(src, kat) {
+    function previewImage(src, kat, bild) {
       if (!src || src === backgroundStage.currentSrc()) return;
       if (privacy.sperre(kat)) return;
       if (previewBackup === null) {
-        previewBackup = backgroundStage.currentSrc();
-        previewBackupKat = backgroundStage.currentCategory();
+        previewBackup = backgroundStage.currentView();
         backgroundStage.holdDuration(true);
         try { slideshowClock.pause(); } catch (err) {}
       }
-      backgroundStage.show(src, kat);
+      backgroundStage.show(src, kat, { bild });
     }
 
     function restoreAfterPreview() {
@@ -13788,10 +17811,9 @@ input.DynamicBackgrounds-numField:focus-visible {
 
     function endPreview() {
       if (previewBackup === null) return;
-      const restore = previewBackup, restoreKat = previewBackupKat;
+      const { src, category, bild } = previewBackup;
       previewBackup = null;
-      previewBackupKat = null;
-      if (!restore || privacy.sperre(restoreKat)) leere(); else backgroundStage.show(restore, restoreKat);
+      if (!src || privacy.sperre(category)) leere(); else backgroundStage.show(src, category, { bild });
       restoreAfterPreview();
     }
 
@@ -13801,10 +17823,14 @@ input.DynamicBackgrounds-numField:focus-visible {
       restoreAfterPreview();
     }
 
+    function aktualisiereBild(bild) {
+      if (previewBackup?.bild?.id === bild.id) previewBackup.bild = bild;
+      backgroundStage.aktualisiereBild(bild);
+    }
+
     function leere() {
       const warVorschau = previewBackup !== null;
       previewBackup = null;
-      previewBackupKat = null;
       if (warVorschau) backgroundStage.holdDuration(false);
       backgroundStage.remove();
       if (warVorschau) { try { slideshowClock.resume(); } catch (err) {} }
@@ -13812,7 +17838,6 @@ input.DynamicBackgrounds-numField:focus-visible {
 
     function destroy() {
       previewBackup = null;
-      previewBackupKat = null;
       backgroundStage.holdDuration(false);
       backgroundStage.destroy();
     }
@@ -13820,7 +17845,7 @@ input.DynamicBackgrounds-numField:focus-visible {
     return {
       create: backgroundStage.install, setImage: backgroundStage.show, removeImage: leere, destroy,
       bereiteRauchVor: backgroundStage.prepareSmoke, bgContainer: backgroundStage.container,
-      setProperty: themeOverride.refresh, previewImage, endPreview, commitPreview, setFxFlags, leere,
+      setProperty: themeOverride.refresh, previewImage, endPreview, commitPreview, aktualisiereBild, setFxFlags, leere,
       saeubere: backgroundStage.clearLocked, gezeigteKategorie: backgroundStage.currentCategory,
       zeigtBild: () => !!backgroundStage.currentSrc()
     }
@@ -13831,9 +17856,17 @@ input.DynamicBackgrounds-numField:focus-visible {
   const UPDATE_VERZOEGERUNG = 8000;
   let updateTimer = null;
   let nachFehlstart = false;
+  let updateLaeuft = false;
 
   function versionAus(text) {
-    return /@version\s+([0-9][0-9A-Za-z.\-+]*)/.exec(String(text).slice(0, 2000))?.[1] ?? null;
+    const kopf = /^\uFEFF?\/\*\*([\s\S]*?)\*\//.exec(text)?.[1];
+    if (!kopf) return null;
+    const namen = [...kopf.matchAll(/^[ \t]*\*[ \t]+@name\b([^\r\n]*)/gm)];
+    const versionen = [...kopf.matchAll(/^[ \t]*\*[ \t]+@version\b([^\r\n]*)/gm)];
+    if (namen.length !== 1 || namen[0][1].trim() !== DB_NAME || versionen.length !== 1) return null;
+    const version = versionen[0][1].trim();
+    return /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/.test(version)
+      && version.split('.').every(n => Number.isSafeInteger(Number(n))) ? version : null;
   }
 
   function istNeuer(fern, lokal) {
@@ -13848,10 +17881,87 @@ input.DynamicBackgrounds-numField:focus-visible {
     return false;
   }
 
+  async function installiereUpdate(inhalt) {
+    const fs = require('fs');
+    const path = require('path');
+    if (path.basename(meta.filename) !== meta.filename || !meta.filename.endsWith('.plugin.js')) {
+      throw new Error('Invalid plugin filename');
+    }
+    const ziel = path.join(BdApi.Plugins.folder, meta.filename);
+    const temp = ziel + '.' + crypto.randomUUID();
+    const updateDatei = temp + '.update.tmp';
+    const backupDatei = temp + '.backup.tmp';
+    const aufruf = (fn, ...args) => new Promise((ok, fehler) => fn(...args, (err, res) => err ? fehler(err) : ok(res)));
+    const lesen = datei => aufruf(fs.readFile, datei, { encoding: null });
+    const gleich = (a, b) => a.length === b.length && a.every((byte, i) => byte === b[i]);
+    let updateOffen = false;
+    let backupOffen = false;
+    try {
+      const vorher = await lesen(ziel);
+      const lokal = versionAus(new TextDecoder().decode(vorher));
+      if (lokal !== meta.version) throw new Error('Installed plugin changed. Reload it before updating.');
+      const backup = ziel + '.' + lokal + '.bak';
+
+      updateOffen = true;
+      await aufruf(fs.writeFile, updateDatei, inhalt, 'utf8');
+      const geprueft = await aufruf(fs.readFile, updateDatei, 'utf8');
+      if (geprueft !== inhalt) throw new Error('Incomplete staged update');
+
+      backupOffen = true;
+      await aufruf(fs.writeFile, backupDatei, vorher);
+      if (!gleich(vorher, await lesen(backupDatei))) throw new Error('Incomplete staged backup');
+      await aufruf(fs.rename, backupDatei, backup);
+      backupOffen = false;
+      const praefix = meta.filename + '.';
+      const backupMuster = /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}\.bak$/;
+      let alteBackups = [];
+      try {
+        alteBackups = (await aufruf(fs.readdir, BdApi.Plugins.folder)).filter(datei =>
+          datei !== path.basename(backup) && datei.startsWith(praefix) && backupMuster.test(datei.slice(praefix.length)));
+      } catch (e) {
+        console.warn('[DynamicBackgrounds] Could not list older update backups:', e);
+      }
+      if (!gleich(vorher, await lesen(ziel))) throw new Error('Installed plugin changed during the update');
+      try {
+        // BetterDiscord laedt bei change neu, bei rename entlaedt es nur.
+        await aufruf(fs.writeFile, ziel, geprueft, 'utf8');
+        if (await aufruf(fs.readFile, ziel, 'utf8') !== geprueft) throw new Error('Incomplete installed update');
+      } catch (updateFehler) {
+        try {
+          const kopie = await lesen(backup);
+          if (!gleich(vorher, kopie)) throw new Error('The saved backup differs from the original plugin');
+          await aufruf(fs.writeFile, ziel, kopie);
+          if (!gleich(kopie, await lesen(ziel))) throw new Error('Incomplete plugin restoration');
+        } catch (backupFehler) {
+          throw new AggregateError([updateFehler, backupFehler], 'Update and backup restoration failed: ' + backup);
+        }
+        throw updateFehler;
+      }
+
+      for (const datei of alteBackups) {
+        try {
+          await aufruf(fs.unlink, path.join(BdApi.Plugins.folder, datei));
+        } catch (e) {
+          console.warn('[DynamicBackgrounds] Could not remove older update backup ' + datei + ':', e);
+        }
+      }
+    } finally {
+      for (const datei of [updateOffen && updateDatei, backupOffen && backupDatei].filter(Boolean)) {
+        try {
+          await aufruf(fs.unlink, datei);
+        } catch (e) {
+          if (e?.code !== 'ENOENT' && !/^ENOENT\b/.test(e?.message || '')) {
+            console.warn('[DynamicBackgrounds] Could not remove temporary update file:', e);
+          }
+        }
+      }
+    }
+  }
+
   async function pruefeAufUpdates({ leise = true } = {}) {
     if (!meta.updateUrl || !meta.filename) return 0;
 
-    let inhalt;
+    let inhalt, fern;
     try {
       // Cache-Buster, raw.githubusercontent liefert sonst minutenlang die alte Fassung.
       const trenner = meta.updateUrl.includes('?') ? '&' : '?';
@@ -13860,17 +17970,16 @@ input.DynamicBackgrounds-numField:focus-visible {
       if (!antwort.ok) throw new Error('HTTP ' + antwort.status);
 
       inhalt = await antwort.text();
-
-      // Eine falsche URL liefert eine HTML-Seite mit Status 200, die das Plugin überschriebe.
-      if (inhalt.length < 200 || !versionAus(inhalt)) {
-        throw new Error('Antwort sieht nicht nach einer Addon-Datei aus');
+      fern = versionAus(inhalt);
+      if (!fern || !/^module\.exports\s*=\s*meta\s*=>\s*\{/m.test(inhalt)) {
+        throw new Error('Response is not a DynamicBackgrounds plugin');
       }
+      if (istNeuer(fern, meta.version)) new Function('require', 'module', 'exports', '__filename', '__dirname', inhalt);
     } catch (e) {
       console.warn('[DynamicBackgrounds] Update check failed:', e.message);
       return 0;
     }
 
-    const fern = versionAus(inhalt);
     if (!istNeuer(fern, meta.version)) {
       if (!leise) UI.showToast('Everything is up to date.', { type: 'success' });
       return 0;
@@ -13881,18 +17990,17 @@ input.DynamicBackgrounds-numField:focus-visible {
       buttons: [{
         label: 'Update',
         onClick: async (schliessen) => {
+          if (updateLaeuft) return;
+          updateLaeuft = true;
           try {
-            const fs = require('fs');
-            const path = require('path');
-            const ziel = path.join(BdApi.Plugins.folder, meta.filename);
-            await new Promise((erfuellen, ablehnen) => {
-              fs.writeFile(ziel, inhalt, 'utf8', fehler => fehler ? ablehnen(fehler) : erfuellen());
-            });
+            await installiereUpdate(inhalt);
             schliessen?.();
             UI.showToast(meta.name + ' updated to ' + fern + '.', { type: 'success' });
           } catch (e) {
             console.error('[DynamicBackgrounds] Update failed:', e);
             UI.showToast('Update failed - see console.', { type: 'error' });
+          } finally {
+            updateLaeuft = false;
           }
         }
       }]
@@ -13973,29 +18081,51 @@ input.DynamicBackgrounds-numField:focus-visible {
       if (!selected) return;
       const category = selected.category ?? FALLBACK_CATEGORY;
       if (privacy.sperre(category)) anzeigeAbgleichen();
-      else backgroundLayer.setImage(selected.src, category);
+      else backgroundLayer.setImage(selected.src, category, { bild: selected });
     };
 
-    const startAchievements = async (run) => {
+    const startAchievements = async (run, nurLaden = false) => {
       try {
-        await erfolge.starte();
+        await erfolge.starte(nurLaden);
         if (activeRun === run) erfolge.beiAenderung(() => glut.erneuere(true));
       } catch (error) {
         report("Achievements failed to start", error);
       }
     };
 
-    const start = async () => {
+    const start = async (nachEinspielen = false) => {
       if (activeRun) return;
       const run = {};
       activeRun = run;
       const isCurrent = () => activeRun === run;
 
       try {
+        const lauf = globalThis[VOLL_EINSPIELEN_LAUF];
+        if (lauf && !nachEinspielen) {
+          try { await lauf; } catch (error) { console.warn('[DynamicBackgrounds] Previous restore did not finish:', error); }
+          if (!isCurrent()) return;
+        }
+        vollSchreibsperre = true;
+        const offen = pruefeOffeneVollsicherung();
+        if (offen) await offen;
+        if (!isCurrent()) return;
+        vollSchreibsperre = vollRecoveryFehlgeschlagen = false;
+      } catch (error) {
+        if (!isCurrent()) return;
+        pluginLaeuft = false;
+        activeRun = null;
+        sperreNachVollFehler(error);
+        return;
+      }
+
+      try {
         planeUpdatePruefung();
         schedulePatchNotes();
         const stand = ladeEinstellungen();
         runtime.settings = stand.settings;
+        await ladeProfile(stand.standardOffen);
+        if (!isCurrent() || vollSchreibsperre) return;
+        ladeAblauf();
         findModules();
         addStyles();
         // Muss vor jedem Zeigen laufen, sonst erschiene eine verborgene Kategorie.
@@ -14003,6 +18133,10 @@ input.DynamicBackgrounds-numField:focus-visible {
         pluginLaeuft = true;
         const loaded = await ladeSammlung(stand, isCurrent);
         if (!isCurrent()) return;
+        if (loaded && nachEinspielen) {
+          await startAchievements(run, true);
+          if (!isCurrent()) return;
+        }
 
         const hasLayer = attempt("Background layer", () => {
           backgroundLayer.create();
@@ -14015,7 +18149,13 @@ input.DynamicBackgrounds-numField:focus-visible {
         tasten.start();
         if (slideshow.enabled) slideshowClock.start();
         attempt("Achievement popup", () => erfolgePopup.start());
-        if (loaded) startAchievements(run);
+        const freigeschaltet = loaded && !nachEinspielen ? startAchievements(run) : null;
+        // Rules check locked rewards, so they wait for the achievements.
+        if (loaded) Promise.resolve(freigeschaltet).then(() => {
+          if (!isCurrent()) return;
+          steuerung.starte(stand.standardOffen);
+          if (runtime.settings.addContextMenu) attempt("Server menu", () => serverMenue.enable());
+        });
         if (ERFOLGE_ALLES_FREI) {
           UI.showToast("Test mode: every achievement reward is unlocked.", { type: "warning" });
         }
@@ -14032,16 +18172,17 @@ input.DynamicBackgrounds-numField:focus-visible {
     };
 
     // Reihenfolge nicht ändern: Merker, Patches, Leiste, zuletzt die Bildadressen.
-    const stop = () => {
+    const stop = (nachEinspielen = false) => {
       activeRun = null;
       pluginLaeuft = false;
+      rundeWartet = null;
       const steps = {
         updateCheck: () => stoppeUpdatePruefung(),
         patchNotes: () => clearTimeout(patchNotesTimer),
         resizeTimer: () => clearTimeout(anpassenTimer),
         photoMode: () => fotoModus.stoppe(),
         keys: () => tasten.stop(),
-        privacy: () => privacy.stop(),
+        privacy: () => privacy.stop(nachEinspielen),
         atmosphere: () => atmosphaere.stoppe(),
         parallax: () => parallax.stoppe(),
         imageSmoke: () => bildRauch.stoppe(),
@@ -14053,12 +18194,14 @@ input.DynamicBackgrounds-numField:focus-visible {
         backup: () => sicherung.stopp(),
         achievementPopup: () => erfolgePopup.stoppe(),
         achievements: () => erfolge.stoppe(),
+        rules: () => steuerung.stoppe(),
+        serverMenu: () => serverMenue.disable(),
         slideshow: () => slideshowClock.stop(),
         themeOverride: () => themeOverride.stop(),
         background: () => backgroundLayer.destroy(),
         patches: () => Patcher.unpatchAll(meta.slug),
         imageMenu: () => imageMenu.disable(),
-        toolbarButton: () => toolbarButton.remove(),
+        toolbarButton: () => { if (!nachEinspielen) toolbarButton.remove(); },
       };
       for (const id of [
         `${meta.slug}-style`,
@@ -14085,5 +18228,7 @@ input.DynamicBackgrounds-numField:focus-visible {
     getSettingsPanel: () => jsx(ErrorBoundary, null, jsx(SettingsPage))
   }
 }
+
+module.exports.__pure = { naechstesBild, rundenSchluessel, bereinigeAblauf, istBildUid, neueBildUid, bildZusatzfelder, baueVollsicherung, pruefeVollsicherung, createZipBlob, crc32, bildWerte, ausschnitt, punktImBild, entscheide, bereinigeRegeln, leseUhrzeit };
 
 
