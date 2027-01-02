@@ -142,6 +142,17 @@
   })();
 
   const PATCH_NOTES = [
+    { version: '5.5.1', items: [
+      'Fixed: Image badges and details stay hidden while you rename an image.',
+      'Fixed: Primary backup and profile buttons follow your background colour.',
+      'Fixed: The disabled Create button stays readable.',
+      'Fixed: The manager says when no background is playing.',
+      'Fixed: Backup messages use clear icons and explain the file size limit.',
+      'Fixed: The profile menu shows which profiles have scheduled start times.',
+      'Fixed: Profile fields show a clear focus ring and the time ribbon works in high contrast.',
+      'Fixed: Rule warnings use the same amber as backup warnings.',
+      'Fixed: The rule picker names what you can search and clears the query without closing.',
+    ] },
     { version: '5.5.0', items: [
       'New: You can search your images by name and category.',
       'New: You can give every image its own name.',

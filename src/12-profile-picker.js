@@ -25,6 +25,7 @@
     const letzter = liste.length === 1;
     const id = 'DynamicBackgrounds-profilePanel';
     const fehlId = id + '-error';
+    const zeit = menu ? steuerung.regeln().zeit : null;
 
     function schliessen(fokus = true) {
       oeffner.current = null;
@@ -148,21 +149,28 @@
       key, className: 'DynamicBackgrounds-profileNote' + (alarm ? ' error' : ''),
       id: alarm ? fehlId : undefined, role: alarm ? 'alert' : undefined
     }, alarm ? [profilIcon(PROFIL_ICONS.alert, 'icon', 14), text] : text);
-    const zeilen = menu && liste.map(profil => jsx('div', {
-      key: profil.uid, role: 'group', 'aria-label': profil.name,
-      className: 'DynamicBackgrounds-profileRow' + (profil.uid === aktiv.uid ? ' on' : '')
-    }, [
-      jsx('button', {
-        key: 'pick', type: 'button', role: 'menuitemradio', tabIndex: -1, 'aria-checked': profil.uid === aktiv.uid,
-        className: 'DynamicBackgrounds-moreItem', disabled: speichert, 'data-profile-choice': true,
-        'data-action': 'pick' + profil.uid, onClick: event => waehle(profil, event)
+    const zeilen = menu && liste.map(profil => {
+      const zeiten = zeit.an ? zeit.liste.filter(({ ziel }) => ziel.art === 'profil' && ziel.ref === profil.uid).map(({ ab }) => ab) : [];
+      const regelText = zeiten.length === 1 ? 'from ' + zeiten[0] : zeiten.length + ' times';
+      return jsx('div', {
+        key: profil.uid, role: 'group', 'aria-label': profil.name,
+        className: 'DynamicBackgrounds-profileRow' + (profil.uid === aktiv.uid ? ' on' : '')
       }, [
-        jsx('span', { key: 'mark', className: 'DynamicBackgrounds-profileMark' }, profil.uid === aktiv.uid ? profilIcon(BAR_ICONS.check) : null),
-        jsx('span', { key: 'name', className: 'DynamicBackgrounds-moreText', title: profil.name }, profil.name)
-      ]),
-      profilWerkzeug(profil, 'rename', PROFIL_ICONS.pencil),
-      profilWerkzeug(profil, 'delete', BAR_ICONS.trash, letzter)
-    ]));
+        jsx('button', {
+          key: 'pick', type: 'button', role: 'menuitemradio', tabIndex: -1, 'aria-checked': profil.uid === aktiv.uid,
+          className: 'DynamicBackgrounds-moreItem', disabled: speichert, 'data-profile-choice': true,
+          'data-action': 'pick' + profil.uid, onClick: event => waehle(profil, event)
+        }, [
+          jsx('span', { key: 'mark', className: 'DynamicBackgrounds-profileMark' }, profil.uid === aktiv.uid ? profilIcon(BAR_ICONS.check) : null),
+          jsx('span', { key: 'name', className: 'DynamicBackgrounds-moreText', title: profil.name }, profil.name),
+          zeiten.length ? jsx('span', {
+            key: 'rule', className: 'DynamicBackgrounds-profileRule', title: 'Starts at ' + zeiten.join(', ')
+          }, profilIcon(PROFIL_ICONS.clock, null, 13), regelText) : null
+        ]),
+        profilWerkzeug(profil, 'rename', PROFIL_ICONS.pencil),
+        profilWerkzeug(profil, 'delete', BAR_ICONS.trash, letzter)
+      ]);
+    });
     const satz = ansicht?.art === 'delete' ? `Delete ${ansicht.profil.name}?`
       : ansicht?.art === 'error' ? wechselFehler
       : ansicht?.art === 'new' ? 'New profile' : 'Rename profile';

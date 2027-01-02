@@ -386,7 +386,7 @@
   cursor: pointer;
 }
 .DynamicBackgrounds-fullHead .DynamicBackgrounds-fullBtn { min-height: 30px; }
-.DynamicBackgrounds-fullBtn.primary { border-color: var(--dbm-rose); background: var(--dbm-rose); color: #170712; }
+.DynamicBackgrounds-fullBtn.primary { border-color: var(--dbm-accent); background: var(--dbm-accent); color: var(--dbm-on-accent); }
 .DynamicBackgrounds-fullBtn:hover:enabled { border-color: var(--dbm-text); border-radius: var(--dbm-radius-swap); box-shadow: var(--dbm-glow); }
 .DynamicBackgrounds-fullBtn:focus-visible { outline: 2px solid var(--dbm-text); outline-offset: 3px; }
 .DynamicBackgrounds-fullBtn:disabled { border-style: dashed; color: var(--dbm-text-muted); background: var(--dbm-surface); cursor: default; }
@@ -413,11 +413,11 @@
 .DynamicBackgrounds-fullStatus { margin: 0; color: var(--dbm-text-muted); font-size: 13px; line-height: 1.45; }
 .DynamicBackgrounds-fullStatus { display: flex; gap: 10px; }
 .DynamicBackgrounds-fullStatus strong { color: var(--dbm-text); }
-.DynamicBackgrounds-fullStatus > span { min-width: 16px; text-align: center; font-size: 16px; font-weight: 800; }
-.DynamicBackgrounds-fullStatus.warn > span { color: #f0bc5e; }
-.DynamicBackgrounds-fullStatus.bad > span { color: var(--dbm-danger-text); }
-.DynamicBackgrounds-fullStatus.good > span { color: #7fe0a8; }
-.DynamicBackgrounds-fullStatus.info > span { color: var(--dbm-cyan); }
+.DynamicBackgrounds-fullStatus > svg { flex: none; margin-top: 1px; }
+.DynamicBackgrounds-fullStatus.warn > svg { color: #f0bc5e; }
+.DynamicBackgrounds-fullStatus.bad > svg { color: var(--dbm-danger-text); }
+.DynamicBackgrounds-fullStatus.good > svg { color: #7fe0a8; }
+.DynamicBackgrounds-fullStatus.info > svg { color: var(--dbm-cyan); }
 .DynamicBackgrounds-fullActions { display: flex; flex-wrap: wrap; gap: 10px; }
 .DynamicBackgrounds-fullProgress > div:last-child {
   display: flex;

@@ -172,13 +172,15 @@
     const [wartet, setWartet] = useState(false);
     usePrivacy();
     const dialog = useRef(null);
+    const suchfeld = useRef(null);
     useEffect(() => {
       const d = dialog.current;
       if (d && !d.open) d.showModal();
-      d?.querySelector('input')?.focus();
+      suchfeld.current?.focus();
     }, []);
 
     const sichtbar = images.filter(b => !privacy.sperre(bildKategorie(b)));
+    const suchLabel = { profil: 'Search profiles', kategorie: 'Search categories', bild: 'Search images and categories' }[art];
     const passt = (...texte) => !suche.trim() || texte.some(t => t.toLowerCase().includes(suche.trim().toLowerCase()));
     const eintraege = art === 'profil'
       ? runtime.profile.liste.filter(p => passt(p.name)).map(p => ({ ref: p.uid, name: p.name, klein: 'Profile' }))
@@ -229,11 +231,12 @@
         jsx('div', { key: 's', className: 'DynamicBackgrounds-searchBox', role: 'search' }, [
           regelIcon(BAR_ICONS.search, 'i'),
           jsx('input', {
-            key: 'f', type: 'text', 'aria-label': 'Search images and categories', placeholder: 'Search images and categories',
+            key: 'f', ref: suchfeld, type: 'text', 'aria-label': suchLabel, placeholder: suchLabel,
             value: suche, onChange: e => setSuche(e.target.value)
           }),
           suche ? jsx('button', {
-            key: 'c', type: 'button', className: 'DynamicBackgrounds-searchClose', 'aria-label': 'Close search', onClick: () => setSuche('')
+            key: 'c', type: 'button', className: 'DynamicBackgrounds-searchClose', 'aria-label': 'Clear search',
+            onClick: () => { setSuche(''); suchfeld.current?.focus(); }
           }, '×') : null
         ])
       ]),

@@ -26,7 +26,7 @@
   background: linear-gradient(#0e0b14, #0e0b14) padding-box, var(--dbm-rim) border-box;
   box-shadow: var(--dbm-glow);
 }
-.DynamicBackgrounds-profileWrap :is(button,input):focus-visible {
+.DynamicBackgrounds-profileWrap button:focus-visible {
   outline: 2px solid var(--dbm-text);
   outline-offset: -2px;
 }
@@ -48,6 +48,7 @@
   font-weight: 700;
 }
 .DynamicBackgrounds-profileMark { width: 16px; height: 16px; flex: none; color: var(--dbm-rose); }
+.DynamicBackgrounds-profileRule { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--dbm-text-muted); font-size: 12px; font-weight: 600; }
 .DynamicBackgrounds-profileTool {
   flex: none;
   display: grid;
@@ -62,7 +63,8 @@
   cursor: pointer;
 }
 .DynamicBackgrounds-profileTool:hover:not(:disabled) { background: var(--dbm-surface-hover); color: var(--dbm-text); }
-.DynamicBackgrounds-profilePanel button:disabled { opacity: .6; cursor: default; }
+.DynamicBackgrounds-profilePanel button:disabled { cursor: default; }
+.DynamicBackgrounds-profilePanel button:disabled:not(.DynamicBackgrounds-profileButton) { opacity: .6; }
 .DynamicBackgrounds-profilePanel.profileDialog { padding: 14px 16px 16px; }
 .DynamicBackgrounds-profilePanel strong { overflow-wrap: anywhere; }
 .DynamicBackgrounds-profileForm { margin-top: 8px; }
@@ -76,6 +78,7 @@
   background: var(--dbm-field);
   font: inherit;
 }
+.DynamicBackgrounds-profileForm input:focus-visible { outline: 2px solid var(--dbm-text); outline-offset: 3px; }
 .DynamicBackgrounds-profileForm input[aria-invalid="true"] { border-color: var(--dbm-danger-text); outline-color: var(--dbm-danger-text); }
 .DynamicBackgrounds-profileNote {
   margin: 8px 8px 6px;
@@ -101,7 +104,7 @@
   font-weight: 700;
   cursor: pointer;
 }
-.DynamicBackgrounds-profileButton.primary { background: var(--dbm-rose); color: #170712; border-color: transparent; }
+.DynamicBackgrounds-profileButton.primary { background: var(--dbm-accent); color: var(--dbm-on-accent); border-color: var(--dbm-accent); }
 .DynamicBackgrounds-profileButton.danger { background: var(--dbm-danger-text); color: #170712; border-color: transparent; }
 .DynamicBackgrounds-profileButton:hover:not(:disabled) { border-color: var(--dbm-text); border-radius: var(--dbm-radius-swap); }
 .DynamicBackgrounds-profileButton:disabled { border: 1px dashed var(--dbm-edge); color: var(--dbm-text-muted); background: transparent; }

@@ -1,5 +1,6 @@
   const vollAnzahl = (n, name) => n.toLocaleString('en') + ' ' + name + (n === 1 ? '' : 's');
   const vollLimitText = (VOLL_MAX / 1024 ** 2).toLocaleString('en') + ' MiB';
+  const vollLimitApprox = Math.round(VOLL_MAX / 1000 ** 3) + ' GB';
 
   function VollKnopf({ children, action, primary = false, disabled = false, icon, first = false }) {
     return jsx('button', {
@@ -9,9 +10,9 @@
   }
 
   function VollStatus({ type, title, detail }) {
-    const symbol = { warn: '⚠', bad: '!', good: '✓', info: 'ⓘ' }[type];
+    const icon = { warn: PROFIL_ICONS.warn, bad: PROFIL_ICONS.alert, good: BAR_ICONS.check, info: REGEL_ICONS.info }[type];
     return jsx('div', { className: 'DynamicBackgrounds-fullStatus ' + type },
-      jsx('span', { 'aria-hidden': true }, symbol),
+      profilIcon(icon),
       jsx('div', null, jsx('strong', null, title), detail ? jsx('div', null, detail) : null));
   }
 
@@ -203,7 +204,8 @@
             jsx(VollPaket, { title: formatNumber(bytes), detail: vollAnzahl(images.length, 'image') + ', ' + packageInfo(images, settings), thumbs }),
             line('Images, categories, profiles, rules, settings and achievements in one ZIP file.'),
             status('warn', 'Private images are included, unencrypted', 'Anyone who opens the file can see them.'),
-            tooLarge ? sizeDetail(minimum, 'This library is too large. Export single categories as ZIP instead.') : line('Image size before deduplication · Archive limit ' + vollLimitText),
+            tooLarge ? sizeDetail(minimum, 'This library is too large. Export single categories as ZIP instead.')
+              : line('The ZIP can be smaller if you have duplicate images. The file limit is about ' + vollLimitApprox + '.'),
             tooLarge ? jsx(VollKnopf, { disabled: true }, 'Save backup') : saveButton),
           card('Restore',
             jsx(VollPaket, { title: 'Check a file', detail: 'Nothing changes yet' }),

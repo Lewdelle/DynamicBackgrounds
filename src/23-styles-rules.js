@@ -83,7 +83,7 @@ a.DynamicBackgrounds-btn { box-sizing: border-box; text-decoration: none; }
 .DynamicBackgrounds-server b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .DynamicBackgrounds-serverIcon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 2px 14px; background: center / cover; color: #fff; font-size: 14px; font-weight: 800; }
 .DynamicBackgrounds-serverIcon.unknown { box-sizing: border-box; border: 1px dashed var(--dbm-edge); color: var(--dbm-text); }
-.DynamicBackgrounds-status.warn > svg { flex: none; color: #f4c35a; }
+.DynamicBackgrounds-status.warn > svg { flex: none; color: #f0bc5e; }
 .DynamicBackgrounds-status.info > svg { flex: none; color: var(--dbm-cyan); }
 .DynamicBackgrounds-pick .DynamicBackgrounds-imageWrapper .DynamicBackgrounds-serverIcon { width: 64px; height: 64px; font-size: 20px; }
 
@@ -96,4 +96,13 @@ a.DynamicBackgrounds-btn { box-sizing: border-box; text-decoration: none; }
 .DynamicBackgrounds-pick { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; color: var(--dbm-text); font: inherit; text-align: left; cursor: pointer; }
 .DynamicBackgrounds-pick .DynamicBackgrounds-imageWrapper { flex: none; width: 100%; color: var(--dbm-text-muted); }
 .DynamicBackgrounds-pickNone { grid-column: 1 / -1; }
+@media (forced-colors: active) {
+  .DynamicBackgrounds-daySeg { background: Canvas; color: CanvasText; border-color: CanvasText; forced-color-adjust: none; }
+  .DynamicBackgrounds-daySeg.on, .DynamicBackgrounds-target.on { border-color: Highlight; }
+  .DynamicBackgrounds-daySeg.on { background: Canvas; color: CanvasText; box-shadow: none; }
+  .DynamicBackgrounds-daySeg.rest { border-color: GrayText; }
+  .DynamicBackgrounds-dayNow::before { background: Highlight; forced-color-adjust: none; }
+  .DynamicBackgrounds-dayNow::after { background: Highlight; forced-color-adjust: none; }
+  .DynamicBackgrounds-tag { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+}
 

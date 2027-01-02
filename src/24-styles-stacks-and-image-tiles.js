@@ -648,7 +648,7 @@
   padding: 8px 10px;
   box-sizing: border-box;
   border-radius: inherit;
-  background: rgba(6, 7, 14, 0.94);
+  background: var(--dbm-surface);
   cursor: default;
 }
 .DynamicBackgrounds-imageWrapper:has(.DynamicBackgrounds-rename) { min-height: 120px; transform: none; translate: none; }

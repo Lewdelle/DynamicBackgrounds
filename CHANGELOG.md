@@ -14,6 +14,22 @@ Each release raises one number, and the numbers after it go back to 0.
 
 ---
 
+## 5.5.1
+
+### Fixes
+
+- Image badges and details stay hidden while you rename an image.
+- Primary backup and profile buttons follow your background colour.
+- The disabled Create button stays readable.
+- The manager says when no background is playing.
+- Backup messages use clear icons and explain the file size limit.
+- The profile menu shows which profiles have scheduled start times.
+- Profile fields show a clear focus ring and the time ribbon works in high contrast.
+- Rule warnings use the same amber as backup warnings.
+- The rule picker names what you can search and clears the query without closing.
+
+---
+
 ## 5.5.0
 
 ### Features

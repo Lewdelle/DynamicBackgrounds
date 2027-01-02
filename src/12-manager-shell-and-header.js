@@ -235,7 +235,7 @@
       jsx('div', { key: 'shade', className: 'DynamicBackgrounds-headShade' }),
       jsx('div', { key: 'logo', className: 'DynamicBackgrounds-headLogo', role: 'img', 'aria-label': 'Lewdelle' }),
       jsx('div', { key: 'text', className: 'DynamicBackgrounds-headText' }, [
-        jsx('div', { key: 'e', className: 'DynamicBackgrounds-headEyebrow' }, running ? 'Now playing' : 'Paused'),
+        jsx('div', { key: 'e', className: 'DynamicBackgrounds-headEyebrow' }, !current ? 'Nothing playing' : running ? 'Now playing' : 'Paused'),
         jsx('div', { key: 't', className: 'DynamicBackgrounds-headTitle', title }, title),
         jsx('div', { key: 'm', className: 'DynamicBackgrounds-headMeta' }, meta)
       ]),

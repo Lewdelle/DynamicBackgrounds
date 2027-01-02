@@ -3,7 +3,7 @@
  * @author Lewdelle
  * @authorLink https://github.com/Lewdelle
  * @description Extends Discord themes with background images, slideshow, transitions and ambient effects.
- * @version 5.5.0
+ * @version 5.5.1
  * @source https://github.com/Lewdelle/DynamicBackgrounds/blob/main/DynamicBackgrounds.plugin.js
  * @updateUrl https://raw.githubusercontent.com/Lewdelle/DynamicBackgrounds/main/DynamicBackgrounds.plugin.js
  * @website https://github.com/Lewdelle/DynamicBackgrounds
@@ -5901,7 +5901,7 @@ module.exports = meta => {
       jsx('div', { key: 'shade', className: 'DynamicBackgrounds-headShade' }),
       jsx('div', { key: 'logo', className: 'DynamicBackgrounds-headLogo', role: 'img', 'aria-label': 'Lewdelle' }),
       jsx('div', { key: 'text', className: 'DynamicBackgrounds-headText' }, [
-        jsx('div', { key: 'e', className: 'DynamicBackgrounds-headEyebrow' }, running ? 'Now playing' : 'Paused'),
+        jsx('div', { key: 'e', className: 'DynamicBackgrounds-headEyebrow' }, !current ? 'Nothing playing' : running ? 'Now playing' : 'Paused'),
         jsx('div', { key: 't', className: 'DynamicBackgrounds-headTitle', title }, title),
         jsx('div', { key: 'm', className: 'DynamicBackgrounds-headMeta' }, meta)
       ]),
@@ -6145,6 +6145,7 @@ module.exports = meta => {
     const letzter = liste.length === 1;
     const id = 'DynamicBackgrounds-profilePanel';
     const fehlId = id + '-error';
+    const zeit = menu ? steuerung.regeln().zeit : null;
 
     function schliessen(fokus = true) {
       oeffner.current = null;
@@ -6268,21 +6269,28 @@ module.exports = meta => {
       key, className: 'DynamicBackgrounds-profileNote' + (alarm ? ' error' : ''),
       id: alarm ? fehlId : undefined, role: alarm ? 'alert' : undefined
     }, alarm ? [profilIcon(PROFIL_ICONS.alert, 'icon', 14), text] : text);
-    const zeilen = menu && liste.map(profil => jsx('div', {
-      key: profil.uid, role: 'group', 'aria-label': profil.name,
-      className: 'DynamicBackgrounds-profileRow' + (profil.uid === aktiv.uid ? ' on' : '')
-    }, [
-      jsx('button', {
-        key: 'pick', type: 'button', role: 'menuitemradio', tabIndex: -1, 'aria-checked': profil.uid === aktiv.uid,
-        className: 'DynamicBackgrounds-moreItem', disabled: speichert, 'data-profile-choice': true,
-        'data-action': 'pick' + profil.uid, onClick: event => waehle(profil, event)
+    const zeilen = menu && liste.map(profil => {
+      const zeiten = zeit.an ? zeit.liste.filter(({ ziel }) => ziel.art === 'profil' && ziel.ref === profil.uid).map(({ ab }) => ab) : [];
+      const regelText = zeiten.length === 1 ? 'from ' + zeiten[0] : zeiten.length + ' times';
+      return jsx('div', {
+        key: profil.uid, role: 'group', 'aria-label': profil.name,
+        className: 'DynamicBackgrounds-profileRow' + (profil.uid === aktiv.uid ? ' on' : '')
       }, [
-        jsx('span', { key: 'mark', className: 'DynamicBackgrounds-profileMark' }, profil.uid === aktiv.uid ? profilIcon(BAR_ICONS.check) : null),
-        jsx('span', { key: 'name', className: 'DynamicBackgrounds-moreText', title: profil.name }, profil.name)
-      ]),
-      profilWerkzeug(profil, 'rename', PROFIL_ICONS.pencil),
-      profilWerkzeug(profil, 'delete', BAR_ICONS.trash, letzter)
-    ]));
+        jsx('button', {
+          key: 'pick', type: 'button', role: 'menuitemradio', tabIndex: -1, 'aria-checked': profil.uid === aktiv.uid,
+          className: 'DynamicBackgrounds-moreItem', disabled: speichert, 'data-profile-choice': true,
+          'data-action': 'pick' + profil.uid, onClick: event => waehle(profil, event)
+        }, [
+          jsx('span', { key: 'mark', className: 'DynamicBackgrounds-profileMark' }, profil.uid === aktiv.uid ? profilIcon(BAR_ICONS.check) : null),
+          jsx('span', { key: 'name', className: 'DynamicBackgrounds-moreText', title: profil.name }, profil.name),
+          zeiten.length ? jsx('span', {
+            key: 'rule', className: 'DynamicBackgrounds-profileRule', title: 'Starts at ' + zeiten.join(', ')
+          }, profilIcon(PROFIL_ICONS.clock, null, 13), regelText) : null
+        ]),
+        profilWerkzeug(profil, 'rename', PROFIL_ICONS.pencil),
+        profilWerkzeug(profil, 'delete', BAR_ICONS.trash, letzter)
+      ]);
+    });
     const satz = ansicht?.art === 'delete' ? `Delete ${ansicht.profil.name}?`
       : ansicht?.art === 'error' ? wechselFehler
       : ansicht?.art === 'new' ? 'New profile' : 'Rename profile';
@@ -6369,6 +6377,7 @@ module.exports = meta => {
   }
   const vollAnzahl = (n, name) => n.toLocaleString('en') + ' ' + name + (n === 1 ? '' : 's');
   const vollLimitText = (VOLL_MAX / 1024 ** 2).toLocaleString('en') + ' MiB';
+  const vollLimitApprox = Math.round(VOLL_MAX / 1000 ** 3) + ' GB';
 
   function VollKnopf({ children, action, primary = false, disabled = false, icon, first = false }) {
     return jsx('button', {
@@ -6378,9 +6387,9 @@ module.exports = meta => {
   }
 
   function VollStatus({ type, title, detail }) {
-    const symbol = { warn: '⚠', bad: '!', good: '✓', info: 'ⓘ' }[type];
+    const icon = { warn: PROFIL_ICONS.warn, bad: PROFIL_ICONS.alert, good: BAR_ICONS.check, info: REGEL_ICONS.info }[type];
     return jsx('div', { className: 'DynamicBackgrounds-fullStatus ' + type },
-      jsx('span', { 'aria-hidden': true }, symbol),
+      profilIcon(icon),
       jsx('div', null, jsx('strong', null, title), detail ? jsx('div', null, detail) : null));
   }
 
@@ -6572,7 +6581,8 @@ module.exports = meta => {
             jsx(VollPaket, { title: formatNumber(bytes), detail: vollAnzahl(images.length, 'image') + ', ' + packageInfo(images, settings), thumbs }),
             line('Images, categories, profiles, rules, settings and achievements in one ZIP file.'),
             status('warn', 'Private images are included, unencrypted', 'Anyone who opens the file can see them.'),
-            tooLarge ? sizeDetail(minimum, 'This library is too large. Export single categories as ZIP instead.') : line('Image size before deduplication · Archive limit ' + vollLimitText),
+            tooLarge ? sizeDetail(minimum, 'This library is too large. Export single categories as ZIP instead.')
+              : line('The ZIP can be smaller if you have duplicate images. The file limit is about ' + vollLimitApprox + '.'),
             tooLarge ? jsx(VollKnopf, { disabled: true }, 'Save backup') : saveButton),
           card('Restore',
             jsx(VollPaket, { title: 'Check a file', detail: 'Nothing changes yet' }),
@@ -10039,13 +10049,15 @@ module.exports = meta => {
     const [wartet, setWartet] = useState(false);
     usePrivacy();
     const dialog = useRef(null);
+    const suchfeld = useRef(null);
     useEffect(() => {
       const d = dialog.current;
       if (d && !d.open) d.showModal();
-      d?.querySelector('input')?.focus();
+      suchfeld.current?.focus();
     }, []);
 
     const sichtbar = images.filter(b => !privacy.sperre(bildKategorie(b)));
+    const suchLabel = { profil: 'Search profiles', kategorie: 'Search categories', bild: 'Search images and categories' }[art];
     const passt = (...texte) => !suche.trim() || texte.some(t => t.toLowerCase().includes(suche.trim().toLowerCase()));
     const eintraege = art === 'profil'
       ? runtime.profile.liste.filter(p => passt(p.name)).map(p => ({ ref: p.uid, name: p.name, klein: 'Profile' }))
@@ -10096,11 +10108,12 @@ module.exports = meta => {
         jsx('div', { key: 's', className: 'DynamicBackgrounds-searchBox', role: 'search' }, [
           regelIcon(BAR_ICONS.search, 'i'),
           jsx('input', {
-            key: 'f', type: 'text', 'aria-label': 'Search images and categories', placeholder: 'Search images and categories',
+            key: 'f', ref: suchfeld, type: 'text', 'aria-label': suchLabel, placeholder: suchLabel,
             value: suche, onChange: e => setSuche(e.target.value)
           }),
           suche ? jsx('button', {
-            key: 'c', type: 'button', className: 'DynamicBackgrounds-searchClose', 'aria-label': 'Close search', onClick: () => setSuche('')
+            key: 'c', type: 'button', className: 'DynamicBackgrounds-searchClose', 'aria-label': 'Clear search',
+            onClick: () => { setSuche(''); suchfeld.current?.focus(); }
           }, '×') : null
         ])
       ]),
@@ -10990,6 +11003,17 @@ module.exports = meta => {
   })();
 
   const PATCH_NOTES = [
+    { version: '5.5.1', items: [
+      'Fixed: Image badges and details stay hidden while you rename an image.',
+      'Fixed: Primary backup and profile buttons follow your background colour.',
+      'Fixed: The disabled Create button stays readable.',
+      'Fixed: The manager says when no background is playing.',
+      'Fixed: Backup messages use clear icons and explain the file size limit.',
+      'Fixed: The profile menu shows which profiles have scheduled start times.',
+      'Fixed: Profile fields show a clear focus ring and the time ribbon works in high contrast.',
+      'Fixed: Rule warnings use the same amber as backup warnings.',
+      'Fixed: The rule picker names what you can search and clears the query without closing.',
+    ] },
     { version: '5.5.0', items: [
       'New: You can search your images by name and category.',
       'New: You can give every image its own name.',
@@ -12194,7 +12218,7 @@ module.exports = meta => {
   background: linear-gradient(#0e0b14, #0e0b14) padding-box, var(--dbm-rim) border-box;
   box-shadow: var(--dbm-glow);
 }
-.DynamicBackgrounds-profileWrap :is(button,input):focus-visible {
+.DynamicBackgrounds-profileWrap button:focus-visible {
   outline: 2px solid var(--dbm-text);
   outline-offset: -2px;
 }
@@ -12216,6 +12240,7 @@ module.exports = meta => {
   font-weight: 700;
 }
 .DynamicBackgrounds-profileMark { width: 16px; height: 16px; flex: none; color: var(--dbm-rose); }
+.DynamicBackgrounds-profileRule { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--dbm-text-muted); font-size: 12px; font-weight: 600; }
 .DynamicBackgrounds-profileTool {
   flex: none;
   display: grid;
@@ -12230,7 +12255,8 @@ module.exports = meta => {
   cursor: pointer;
 }
 .DynamicBackgrounds-profileTool:hover:not(:disabled) { background: var(--dbm-surface-hover); color: var(--dbm-text); }
-.DynamicBackgrounds-profilePanel button:disabled { opacity: .6; cursor: default; }
+.DynamicBackgrounds-profilePanel button:disabled { cursor: default; }
+.DynamicBackgrounds-profilePanel button:disabled:not(.DynamicBackgrounds-profileButton) { opacity: .6; }
 .DynamicBackgrounds-profilePanel.profileDialog { padding: 14px 16px 16px; }
 .DynamicBackgrounds-profilePanel strong { overflow-wrap: anywhere; }
 .DynamicBackgrounds-profileForm { margin-top: 8px; }
@@ -12244,6 +12270,7 @@ module.exports = meta => {
   background: var(--dbm-field);
   font: inherit;
 }
+.DynamicBackgrounds-profileForm input:focus-visible { outline: 2px solid var(--dbm-text); outline-offset: 3px; }
 .DynamicBackgrounds-profileForm input[aria-invalid="true"] { border-color: var(--dbm-danger-text); outline-color: var(--dbm-danger-text); }
 .DynamicBackgrounds-profileNote {
   margin: 8px 8px 6px;
@@ -12269,7 +12296,7 @@ module.exports = meta => {
   font-weight: 700;
   cursor: pointer;
 }
-.DynamicBackgrounds-profileButton.primary { background: var(--dbm-rose); color: #170712; border-color: transparent; }
+.DynamicBackgrounds-profileButton.primary { background: var(--dbm-accent); color: var(--dbm-on-accent); border-color: var(--dbm-accent); }
 .DynamicBackgrounds-profileButton.danger { background: var(--dbm-danger-text); color: #170712; border-color: transparent; }
 .DynamicBackgrounds-profileButton:hover:not(:disabled) { border-color: var(--dbm-text); border-radius: var(--dbm-radius-swap); }
 .DynamicBackgrounds-profileButton:disabled { border: 1px dashed var(--dbm-edge); color: var(--dbm-text-muted); background: transparent; }
@@ -12391,7 +12418,7 @@ a.DynamicBackgrounds-btn { box-sizing: border-box; text-decoration: none; }
 .DynamicBackgrounds-server b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .DynamicBackgrounds-serverIcon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 2px 14px; background: center / cover; color: #fff; font-size: 14px; font-weight: 800; }
 .DynamicBackgrounds-serverIcon.unknown { box-sizing: border-box; border: 1px dashed var(--dbm-edge); color: var(--dbm-text); }
-.DynamicBackgrounds-status.warn > svg { flex: none; color: #f4c35a; }
+.DynamicBackgrounds-status.warn > svg { flex: none; color: #f0bc5e; }
 .DynamicBackgrounds-status.info > svg { flex: none; color: var(--dbm-cyan); }
 .DynamicBackgrounds-pick .DynamicBackgrounds-imageWrapper .DynamicBackgrounds-serverIcon { width: 64px; height: 64px; font-size: 20px; }
 
@@ -12404,6 +12431,15 @@ a.DynamicBackgrounds-btn { box-sizing: border-box; text-decoration: none; }
 .DynamicBackgrounds-pick { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; color: var(--dbm-text); font: inherit; text-align: left; cursor: pointer; }
 .DynamicBackgrounds-pick .DynamicBackgrounds-imageWrapper { flex: none; width: 100%; color: var(--dbm-text-muted); }
 .DynamicBackgrounds-pickNone { grid-column: 1 / -1; }
+@media (forced-colors: active) {
+  .DynamicBackgrounds-daySeg { background: Canvas; color: CanvasText; border-color: CanvasText; forced-color-adjust: none; }
+  .DynamicBackgrounds-daySeg.on, .DynamicBackgrounds-target.on { border-color: Highlight; }
+  .DynamicBackgrounds-daySeg.on { background: Canvas; color: CanvasText; box-shadow: none; }
+  .DynamicBackgrounds-daySeg.rest { border-color: GrayText; }
+  .DynamicBackgrounds-dayNow::before { background: Highlight; forced-color-adjust: none; }
+  .DynamicBackgrounds-dayNow::after { background: Highlight; forced-color-adjust: none; }
+  .DynamicBackgrounds-tag { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+}
 
 .DynamicBackgrounds-categoryStack {
   position: relative;
@@ -13055,7 +13091,7 @@ a.DynamicBackgrounds-btn { box-sizing: border-box; text-decoration: none; }
   padding: 8px 10px;
   box-sizing: border-box;
   border-radius: inherit;
-  background: rgba(6, 7, 14, 0.94);
+  background: var(--dbm-surface);
   cursor: default;
 }
 .DynamicBackgrounds-imageWrapper:has(.DynamicBackgrounds-rename) { min-height: 120px; transform: none; translate: none; }
@@ -13630,7 +13666,7 @@ a.DynamicBackgrounds-btn { box-sizing: border-box; text-decoration: none; }
   cursor: pointer;
 }
 .DynamicBackgrounds-fullHead .DynamicBackgrounds-fullBtn { min-height: 30px; }
-.DynamicBackgrounds-fullBtn.primary { border-color: var(--dbm-rose); background: var(--dbm-rose); color: #170712; }
+.DynamicBackgrounds-fullBtn.primary { border-color: var(--dbm-accent); background: var(--dbm-accent); color: var(--dbm-on-accent); }
 .DynamicBackgrounds-fullBtn:hover:enabled { border-color: var(--dbm-text); border-radius: var(--dbm-radius-swap); box-shadow: var(--dbm-glow); }
 .DynamicBackgrounds-fullBtn:focus-visible { outline: 2px solid var(--dbm-text); outline-offset: 3px; }
 .DynamicBackgrounds-fullBtn:disabled { border-style: dashed; color: var(--dbm-text-muted); background: var(--dbm-surface); cursor: default; }
@@ -13657,11 +13693,11 @@ a.DynamicBackgrounds-btn { box-sizing: border-box; text-decoration: none; }
 .DynamicBackgrounds-fullStatus { margin: 0; color: var(--dbm-text-muted); font-size: 13px; line-height: 1.45; }
 .DynamicBackgrounds-fullStatus { display: flex; gap: 10px; }
 .DynamicBackgrounds-fullStatus strong { color: var(--dbm-text); }
-.DynamicBackgrounds-fullStatus > span { min-width: 16px; text-align: center; font-size: 16px; font-weight: 800; }
-.DynamicBackgrounds-fullStatus.warn > span { color: #f0bc5e; }
-.DynamicBackgrounds-fullStatus.bad > span { color: var(--dbm-danger-text); }
-.DynamicBackgrounds-fullStatus.good > span { color: #7fe0a8; }
-.DynamicBackgrounds-fullStatus.info > span { color: var(--dbm-cyan); }
+.DynamicBackgrounds-fullStatus > svg { flex: none; margin-top: 1px; }
+.DynamicBackgrounds-fullStatus.warn > svg { color: #f0bc5e; }
+.DynamicBackgrounds-fullStatus.bad > svg { color: var(--dbm-danger-text); }
+.DynamicBackgrounds-fullStatus.good > svg { color: #7fe0a8; }
+.DynamicBackgrounds-fullStatus.info > svg { color: var(--dbm-cyan); }
 .DynamicBackgrounds-fullActions { display: flex; flex-wrap: wrap; gap: 10px; }
 .DynamicBackgrounds-fullProgress > div:last-child {
   display: flex;
